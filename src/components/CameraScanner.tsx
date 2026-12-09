@@ -4,16 +4,23 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 interface CameraScannerProps {
   onDetect: (rawData: string) => void
+  autoStartTrigger?: number
+  onActiveChange?: (active: boolean) => void
 }
 
 type FacingMode = 'environment' | 'user'
 
-export function CameraScanner({ onDetect }: CameraScannerProps) {
+export function CameraScanner({
+  onDetect,
+  autoStartTrigger = 0,
+  onActiveChange,
+}: CameraScannerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const rafRef = useRef<number | null>(null)
   const lastScanRef = useRef<number>(0)
+  const lastTriggerRef = useRef<number>(0)
 
   const [isActive, setIsActive] = useState(false)
   const [facingMode, setFacingMode] = useState<FacingMode>('environment')
@@ -38,7 +45,8 @@ export function CameraScanner({ onDetect }: CameraScannerProps) {
     setTorchOn(false)
     setTorchSupported(false)
     setIsActive(false)
-  }, [])
+    onActiveChange?.(false)
+  }, [onActiveChange])
 
   const startCamera = useCallback(
     async (mode: FacingMode) => {
@@ -83,6 +91,7 @@ export function CameraScanner({ onDetect }: CameraScannerProps) {
         }
 
         setIsActive(true)
+        onActiveChange?.(true)
 
         const tick = () => {
           const activeVideo = videoRef.current
@@ -140,12 +149,23 @@ export function CameraScanner({ onDetect }: CameraScannerProps) {
         }
       }
     },
-    [onDetect, stopCamera],
+    [onActiveChange, onDetect, stopCamera],
   )
 
   useEffect(() => {
     return () => stopCamera()
   }, [stopCamera])
+
+  // Auto-launch camera when triggered from the mobile bottom-right quick-scan shortcut
+  useEffect(() => {
+    if (autoStartTrigger > 0 && autoStartTrigger !== lastTriggerRef.current) {
+      lastTriggerRef.current = autoStartTrigger
+      const timer = window.setTimeout(() => {
+        void startCamera('environment')
+      }, 60)
+      return () => window.clearTimeout(timer)
+    }
+  }, [autoStartTrigger, startCamera])
 
   const handleFlipCamera = () => {
     const next: FacingMode = facingMode === 'environment' ? 'user' : 'environment'
@@ -234,7 +254,8 @@ export function CameraScanner({ onDetect }: CameraScannerProps) {
           <div className="scanner-placeholder">
             <Camera size={32} strokeWidth={1.7} />
             <p>
-              Point your camera at any LocQR code. Video frames stay strictly in browser memory.
+              Point your camera at any LocQR or standard QR code. Video frames stay strictly in
+              browser memory.
             </p>
             <button
               id="btn-start-camera"

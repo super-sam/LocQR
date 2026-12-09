@@ -30,6 +30,8 @@ import { CameraScanner } from './CameraScanner'
 
 interface UnlockPanelProps {
   initialPayload: string | null
+  autoStartCameraTrigger: number
+  onScannerActiveChange: (active: boolean) => void
   onToast: (message: string) => void
 }
 
@@ -37,7 +39,12 @@ type InputSource = 'camera' | 'image' | 'paste'
 
 const AUTO_CLEAR_SECONDS = 60
 
-export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
+export function UnlockPanel({
+  initialPayload,
+  autoStartCameraTrigger,
+  onScannerActiveChange,
+  onToast,
+}: UnlockPanelProps) {
   const [inputSource, setInputSource] = useState<InputSource>(() =>
     initialPayload ? 'paste' : 'camera',
   )
@@ -62,10 +69,11 @@ export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
 
   const keyInputRef = useRef<HTMLInputElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const resultCardRef = useRef<HTMLElement | null>(null)
 
-  // Focus key input when opened directly with a payload from Lock mode
+  // Focus key input when opened directly with an encrypted payload from Lock mode
   useEffect(() => {
-    if (initialPayload) {
+    if (initialPayload && isLocQRPayload(initialPayload)) {
       keyInputRef.current?.focus()
     }
   }, [initialPayload])
@@ -98,10 +106,16 @@ export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
     setDemoHint(null)
 
     if (isLocQRPayload(trimmed)) {
-      onToast(`Encrypted LocQR detected via ${sourceLabel}`)
-      setTimeout(() => keyInputRef.current?.focus(), 60)
+      onToast(`Encrypted LocQR detected via ${sourceLabel} — enter password`)
+      setTimeout(() => {
+        resultCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        keyInputRef.current?.focus()
+      }, 80)
     } else {
-      onToast(`Standard (unencrypted) QR detected via ${sourceLabel}`)
+      onToast(`Standard QR decoded via ${sourceLabel}`)
+      setTimeout(() => {
+        resultCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      }, 80)
     }
   }
 
@@ -158,7 +172,10 @@ export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
       setScanError(null)
       setDemoHint(demoKey)
       onToast(`Sample LocQR loaded — try unlocking with key "${demoKey}"`)
-      setTimeout(() => keyInputRef.current?.focus(), 60)
+      setTimeout(() => {
+        resultCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        keyInputRef.current?.focus()
+      }, 60)
     } catch {
       onToast('Could not create sample payload')
     }
@@ -284,7 +301,11 @@ export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
         </div>
 
         {inputSource === 'camera' && (
-          <CameraScanner onDetect={(raw) => handleDetectedRaw(raw, 'camera')} />
+          <CameraScanner
+            onDetect={(raw) => handleDetectedRaw(raw, 'camera')}
+            autoStartTrigger={autoStartCameraTrigger}
+            onActiveChange={onScannerActiveChange}
+          />
         )}
 
         {inputSource === 'image' && (
@@ -333,13 +354,13 @@ export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
           <div className="field-stack">
             <div className="field-group">
               <label htmlFor="input-paste-cipher" className="field-label">
-                LOCQR1 Ciphertext String
+                QR Payload or LOCQR1 Ciphertext
               </label>
               <textarea
                 id="input-paste-cipher"
                 className="text-area mono"
                 rows={4}
-                placeholder="Paste a LOCQR1:... string copied from any QR reader..."
+                placeholder="Paste a LOCQR1:... ciphertext or standard QR string..."
                 value={pasteDraft}
                 onChange={(e) => {
                   const val = e.target.value
@@ -375,11 +396,21 @@ export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
       </section>
 
       {/* Right Column: Decrypt & Reveal Stage */}
-      <section className="surface-card qr-stage-card" aria-label="Decrypt and Reveal Secret">
+      <section
+        ref={resultCardRef}
+        className="surface-card qr-stage-card"
+        aria-label="Decrypt and Reveal Secret"
+      >
         <div className="card-header">
           <h2 className="card-title">
             {unlockedSecret ? <LockOpen size={17} /> : <KeyRound size={17} />}
-            <span>{unlockedSecret ? 'Unlocked Content' : 'Decrypt & Unlock'}</span>
+            <span>
+              {unlockedSecret
+                ? 'Unlocked Content'
+                : scannedRaw && !isEncryptedLocQR
+                  ? 'Decoded QR Content'
+                  : 'Decrypt & Unlock'}
+            </span>
           </h2>
           {unlockedSecret && (
             <button
@@ -406,8 +437,8 @@ export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
             </div>
             <h3 className="qr-empty-title">Waiting for a QR Code</h3>
             <p className="qr-empty-desc">
-              Scan with your camera, drop a saved QR image, or paste a ciphertext string to
-              unlock it locally.
+              Scan with your camera, drop a saved QR image, or paste a payload. Encrypted codes
+              will prompt for your password; standard codes display immediately.
             </p>
           </div>
         ) : !isEncryptedLocQR ? (
@@ -415,7 +446,7 @@ export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
             <div className="detected-chip is-plain">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <ShieldAlert size={15} />
-                <span>Unencrypted Standard QR Code</span>
+                <span>Standard QR (Unencrypted)</span>
               </span>
             </div>
 
@@ -467,7 +498,8 @@ export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
             {demoHint && (
               <div className="telemetry-bar" style={{ marginTop: 0 }}>
                 <span>
-                  Sample passphrase: <strong style={{ color: 'var(--ink-primary)' }}>{demoHint}</strong>
+                  Sample passphrase:{' '}
+                  <strong style={{ color: 'var(--ink-primary)' }}>{demoHint}</strong>
                 </span>
                 <button
                   id="btn-fill-demo-key"

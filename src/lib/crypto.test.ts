@@ -9,6 +9,7 @@ import {
   isLocQRPayload,
 } from './crypto'
 import { evaluateKeyStrength, generatePassphrase } from './passphrase'
+import { formatPlaintextPayload } from './qr'
 
 describe('LocQR Crypto Engine (AES-256-GCM + PBKDF2-SHA256)', () => {
   it('encrypts and decrypts plain text secrets with unicode and emojis', async () => {
@@ -108,5 +109,22 @@ describe('LocQR Crypto Engine (AES-256-GCM + PBKDF2-SHA256)', () => {
     expect(pass.split('-')).toHaveLength(5)
     const strength = evaluateKeyStrength(pass)
     expect(strength.score).toBeGreaterThanOrEqual(3)
+  })
+
+  it('formats standard unencrypted QR payloads cleanly when password is omitted', () => {
+    expect(formatPlaintextPayload({ kind: 'text', text: 'Hello QR' })).toBe('Hello QR')
+    expect(formatPlaintextPayload({ kind: 'url', url: 'example.com/docs' })).toBe(
+      'https://example.com/docs',
+    )
+    expect(
+      formatPlaintextPayload({
+        kind: 'credentials',
+        credentials: {
+          service: 'Guest Wi-Fi',
+          username: 'Studio-5G',
+          password: 'welcome123',
+        },
+      }),
+    ).toBe('Service: Guest Wi-Fi\nUsername: Studio-5G\nPassword: welcome123')
   })
 })

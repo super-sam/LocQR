@@ -12,8 +12,10 @@ import {
   KeyRound,
   Link2,
   Lock,
+  LockOpen,
   Printer,
   QrCode,
+  ShieldAlert,
   ShieldCheck,
 } from 'lucide-react'
 import { type FormEvent, useMemo, useState } from 'react'
@@ -28,12 +30,20 @@ import {
   type ErrorCorrectionLevel,
   type QrRenderMeta,
   buildPrintableCardBlob,
+  formatPlaintextPayload,
   renderQrCode,
 } from '../lib/qr'
 
 interface LockPanelProps {
   onToast: (message: string) => void
   onTestUnlock: (payload: string) => void
+}
+
+interface GeneratedOutput {
+  payload: string
+  isEncrypted: boolean
+  encResult: EncryptResult | null
+  qrMeta: QrRenderMeta
 }
 
 const EC_OPTIONS: { level: ErrorCorrectionLevel; pct: string; hint: string }[] = [
@@ -60,7 +70,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   const [credNotes, setCredNotes] = useState('')
   const [showCredPassword, setShowCredPassword] = useState(false)
 
-  // Key & QR Options
+  // Key & QR Options (Key is optional — empty creates a standard unencrypted QR)
   const [passphrase, setPassphrase] = useState('')
   const [showKey, setShowKey] = useState(false)
   const [showOptions, setShowOptions] = useState(false)
@@ -68,13 +78,13 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   const [publicLabel, setPublicLabel] = useState('')
 
   // Generated output state
-  const [isEncrypting, setIsEncrypting] = useState(false)
+  const [isGenerating, setIsGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [encResult, setEncResult] = useState<EncryptResult | null>(null)
-  const [qrMeta, setQrMeta] = useState<QrRenderMeta | null>(null)
+  const [output, setOutput] = useState<GeneratedOutput | null>(null)
   const [previewMode, setPreviewMode] = useState<'qr' | 'plain-sight'>('qr')
 
   const keyStrength = useMemo(() => evaluateKeyStrength(passphrase), [passphrase])
+  const willEncrypt = passphrase.length > 0
 
   const buildSecretObject = (): LocQRSecret => {
     if (kind === 'text') {
@@ -107,20 +117,42 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   const handleGenerate = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
-    setIsEncrypting(true)
+    setIsGenerating(true)
 
     try {
-      const result = await encryptSecret(buildSecretObject(), passphrase)
-      const meta = await renderQrCode(result.payload, ecLevel)
-      setEncResult(result)
-      setQrMeta(meta)
-      setPreviewMode('qr')
-      onToast('Encrypted QR locked with AES-256-GCM')
+      const secret = buildSecretObject()
+      if (willEncrypt) {
+        const encResult = await encryptSecret(secret, passphrase)
+        const qrMeta = await renderQrCode(encResult.payload, ecLevel)
+        setOutput({
+          payload: encResult.payload,
+          isEncrypted: true,
+          encResult,
+          qrMeta,
+        })
+        setPreviewMode('qr')
+        onToast('Encrypted QR locked with AES-256-GCM')
+      } else {
+        const plainPayload = formatPlaintextPayload(secret)
+        if (!plainPayload.trim()) {
+          setError('Enter content before generating a QR code.')
+          return
+        }
+        const qrMeta = await renderQrCode(plainPayload, ecLevel)
+        setOutput({
+          payload: plainPayload,
+          isEncrypted: false,
+          encResult: null,
+          qrMeta,
+        })
+        setPreviewMode('qr')
+        onToast('Standard QR generated (no password)')
+      }
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
-          : 'Failed to encrypt and encode payload into QR matrix.'
+          : 'Failed to encode payload into QR matrix.'
       if (msg.toLowerCase().includes('amount of data is too big')) {
         setError(
           'Payload exceeds QR capacity at this error-correction level. Shorten the content or lower Error Correction to L.',
@@ -129,7 +161,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
         setError(msg)
       }
     } finally {
-      setIsEncrypting(false)
+      setIsGenerating(false)
     }
   }
 
@@ -151,17 +183,22 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   }
 
   const handleDownloadPng = async () => {
-    if (!encResult) return
+    if (!output) return
     try {
-      const blob = await buildPrintableCardBlob(encResult.payload, ecLevel, publicLabel)
+      const blob = await buildPrintableCardBlob(
+        output.payload,
+        ecLevel,
+        publicLabel,
+        output.isEncrypted,
+      )
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
-      const safeName = (publicLabel.trim() || 'locqr-vault')
+      const safeName = (publicLabel.trim() || (output.isEncrypted ? 'locqr-vault' : 'locqr-standard'))
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '')
       a.href = url
-      a.download = `${safeName || 'locqr-vault'}.png`
+      a.download = `${safeName || 'locqr'}.png`
       a.click()
       URL.revokeObjectURL(url)
       onToast('Saved printable PNG card')
@@ -171,29 +208,34 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   }
 
   const handleDownloadSvg = () => {
-    if (!qrMeta) return
-    const blob = new Blob([qrMeta.svgString], { type: 'image/svg+xml;charset=utf-8' })
+    if (!output) return
+    const blob = new Blob([output.qrMeta.svgString], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    const safeName = (publicLabel.trim() || 'locqr-vault')
+    const safeName = (publicLabel.trim() || (output.isEncrypted ? 'locqr-vault' : 'locqr-standard'))
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
     a.href = url
-    a.download = `${safeName || 'locqr-vault'}.svg`
+    a.download = `${safeName || 'locqr'}.svg`
     a.click()
     URL.revokeObjectURL(url)
     onToast('Saved vector SVG QR code')
   }
 
   const handleCopyQrImage = async () => {
-    if (!encResult) return
+    if (!output) return
     try {
       if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
         onToast('Image clipboard copy is not supported in this browser — use Download PNG')
         return
       }
-      const blob = await buildPrintableCardBlob(encResult.payload, ecLevel, publicLabel)
+      const blob = await buildPrintableCardBlob(
+        output.payload,
+        ecLevel,
+        publicLabel,
+        output.isEncrypted,
+      )
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
       onToast('QR card image copied to clipboard')
     } catch {
@@ -201,11 +243,11 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     }
   }
 
-  const handleCopyCiphertext = async () => {
-    if (!encResult) return
+  const handleCopyRawPayload = async () => {
+    if (!output) return
     try {
-      await navigator.clipboard.writeText(encResult.payload)
-      onToast('Ciphertext string copied')
+      await navigator.clipboard.writeText(output.payload)
+      onToast(output.isEncrypted ? 'Ciphertext string copied' : 'QR text copied')
     } catch {
       onToast('Copy failed')
     }
@@ -213,10 +255,10 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
 
   const handleReRenderEc = async (nextLevel: ErrorCorrectionLevel) => {
     setEcLevel(nextLevel)
-    if (encResult) {
+    if (output) {
       try {
-        const meta = await renderQrCode(encResult.payload, nextLevel)
-        setQrMeta(meta)
+        const qrMeta = await renderQrCode(output.payload, nextLevel)
+        setOutput({ ...output, qrMeta })
         setError(null)
       } catch {
         setError(
@@ -228,17 +270,19 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
 
   return (
     <div className="workspace-grid">
-      {/* Left Column: Secret & Key Composer */}
+      {/* Left Column: Content & Optional Key Composer */}
       <form className="surface-card lock-form-card" onSubmit={handleGenerate} noValidate>
         <div className="card-header">
           <h2 className="card-title">
-            <Lock size={17} />
-            <span>Lock Secret Payload</span>
+            {willEncrypt ? <Lock size={17} /> : <QrCode size={17} />}
+            <span>{willEncrypt ? 'Lock Secret Payload' : 'Create QR Code'}</span>
           </h2>
-          <span className="card-caption">AES-256-GCM</span>
+          <span className="card-caption">
+            {willEncrypt ? 'AES-256-GCM' : 'Standard QR'}
+          </span>
         </div>
 
-        <div className="sub-tabs" role="tablist" aria-label="Secret content type">
+        <div className="sub-tabs" role="tablist" aria-label="Content type">
           <button
             id="tab-kind-text"
             type="button"
@@ -283,14 +327,14 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             <div className="field-group">
               <div className="field-label-row">
                 <label htmlFor="input-secret-text" className="field-label">
-                  Secret Text or Note
+                  Text or Note
                 </label>
                 <span className="field-hint">{secretText.length} chars</span>
               </div>
               <textarea
                 id="input-secret-text"
                 className="text-area"
-                placeholder="Enter recovery codes, safe combinations, Wi-Fi password, or private notes..."
+                placeholder="Enter text, recovery codes, safe combinations, Wi-Fi password, or notes..."
                 value={secretText}
                 onChange={(e) => setSecretText(e.target.value)}
                 rows={4}
@@ -302,31 +346,33 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             <>
               <div className="field-group">
                 <label htmlFor="input-secret-url" className="field-label">
-                  Private URL
+                  URL / Link
                 </label>
                 <input
                   id="input-secret-url"
                   type="url"
                   className="text-input mono"
-                  placeholder="https://internal.example.com/vault/token"
+                  placeholder="https://example.com/resource"
                   value={secretUrl}
                   onChange={(e) => setSecretUrl(e.target.value)}
                   autoComplete="off"
                 />
               </div>
-              <div className="field-group">
-                <label htmlFor="input-url-title" className="field-label">
-                  Encrypted Title <span className="field-hint">(optional, hidden inside QR)</span>
-                </label>
-                <input
-                  id="input-url-title"
-                  type="text"
-                  className="text-input"
-                  placeholder="e.g., Family Emergency Document"
-                  value={urlTitle}
-                  onChange={(e) => setUrlTitle(e.target.value)}
-                />
-              </div>
+              {willEncrypt && (
+                <div className="field-group">
+                  <label htmlFor="input-url-title" className="field-label">
+                    Encrypted Title <span className="field-hint">(optional, hidden inside QR)</span>
+                  </label>
+                  <input
+                    id="input-url-title"
+                    type="text"
+                    className="text-input"
+                    placeholder="e.g., Family Emergency Document"
+                    value={urlTitle}
+                    onChange={(e) => setUrlTitle(e.target.value)}
+                  />
+                </div>
+              )}
             </>
           )}
 
@@ -383,7 +429,9 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
                         type="button"
                         className="inline-icon-btn"
                         onClick={() => setShowCredPassword((v) => !v)}
-                        aria-label={showCredPassword ? 'Hide credential password' : 'Show credential password'}
+                        aria-label={
+                          showCredPassword ? 'Hide credential password' : 'Show credential password'
+                        }
                       >
                         {showCredPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                       </button>
@@ -408,11 +456,11 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             </>
           )}
 
-          {/* Encryption Passphrase */}
+          {/* Optional Encryption Passphrase */}
           <div className="field-group">
             <div className="field-label-row">
               <label htmlFor="input-encrypt-key" className="field-label">
-                Encryption Key / Passphrase
+                Password / Key <span className="field-hint">(optional)</span>
               </label>
               <button
                 id="btn-generate-key"
@@ -430,7 +478,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
                 id="input-encrypt-key"
                 type={showKey ? 'text' : 'password'}
                 className="text-input mono"
-                placeholder="Enter a secret passphrase to lock this QR..."
+                placeholder="Leave blank for standard QR, or set a key to encrypt..."
                 value={passphrase}
                 onChange={(e) => setPassphrase(e.target.value)}
                 autoComplete="new-password"
@@ -460,26 +508,33 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
               </div>
             </div>
 
-            <div className="strength-meter" aria-live="polite">
-              <div className="strength-bars" aria-hidden="true">
-                {[1, 2, 3, 4].map((idx) => (
-                  <span
-                    key={idx}
-                    className={`strength-bar${
-                      keyStrength.score >= idx ? ` lvl-${keyStrength.score}` : ''
-                    }`}
-                  />
-                ))}
-              </div>
-              <div className="strength-meta">
-                <span>{keyStrength.hint}</span>
-                {keyStrength.score > 0 && (
+            {willEncrypt ? (
+              <div className="strength-meter" aria-live="polite">
+                <div className="strength-bars" aria-hidden="true">
+                  {[1, 2, 3, 4].map((idx) => (
+                    <span
+                      key={idx}
+                      className={`strength-bar${
+                        keyStrength.score >= idx ? ` lvl-${keyStrength.score}` : ''
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="strength-meta">
+                  <span>{keyStrength.hint}</span>
                   <span className={`strength-label lvl-${keyStrength.score}`}>
                     {keyStrength.label}
                   </span>
-                )}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="unencrypted-hint">
+                <LockOpen size={13} style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>
+                  No password set — generates a standard unencrypted QR readable by any camera.
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Collapsible QR Print & Error Correction Settings */}
@@ -500,14 +555,15 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
                 <div className="field-group">
                   <div className="field-label-row">
                     <label htmlFor="input-public-label" className="field-label">
-                      Printed Card Label <span className="field-hint">(visible plaintext on card)</span>
+                      Printed Card Label{' '}
+                      <span className="field-hint">(visible plaintext on card)</span>
                     </label>
                   </div>
                   <input
                     id="input-public-label"
                     type="text"
                     className="text-input"
-                    placeholder="e.g., Luggage Tag, Backup Key #1"
+                    placeholder="e.g., Luggage Tag, Guest Wi-Fi"
                     value={publicLabel}
                     onChange={(e) => setPublicLabel(e.target.value)}
                     maxLength={48}
@@ -548,23 +604,31 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             id="btn-encrypt-generate"
             type="submit"
             className="btn-primary"
-            disabled={!hasContent || !passphrase || isEncrypting}
+            disabled={!hasContent || isGenerating}
           >
-            <Lock size={16} />
-            <span>{isEncrypting ? 'Deriving Key & Locking…' : 'Encrypt & Generate QR'}</span>
+            {willEncrypt ? <Lock size={16} /> : <QrCode size={16} />}
+            <span>
+              {isGenerating
+                ? willEncrypt
+                  ? 'Deriving Key & Locking…'
+                  : 'Encoding QR…'
+                : willEncrypt
+                  ? 'Encrypt & Generate QR'
+                  : 'Generate Standard QR (No Password)'}
+            </span>
           </button>
         </div>
       </form>
 
-      {/* Right Column: Encrypted QR Stage */}
-      <section className="surface-card qr-stage-card" aria-label="Encrypted QR Output">
+      {/* Right Column: Generated QR Stage */}
+      <section className="surface-card qr-stage-card" aria-label="Generated QR Output">
         <div className="card-header">
           <h2 className="card-title">
             <QrCode size={17} />
-            <span>Encrypted Output</span>
+            <span>{output?.isEncrypted === false ? 'Standard QR Output' : 'QR Output'}</span>
           </h2>
 
-          {encResult && qrMeta && (
+          {output && (
             <div className="qr-preview-toggle" role="tablist" aria-label="Output view mode">
               <button
                 id="btn-view-qr"
@@ -590,15 +654,15 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
           )}
         </div>
 
-        {!encResult || !qrMeta ? (
+        {!output ? (
           <div className="qr-empty-state">
             <div className="qr-empty-icon">
               <ShieldCheck size={26} strokeWidth={1.7} />
             </div>
-            <h3 className="qr-empty-title">Ready to Seal Your Secret</h3>
+            <h3 className="qr-empty-title">Ready to Generate Your QR</h3>
             <p className="qr-empty-desc">
-              Enter your content and key, then generate a standard QR code containing only
-              authenticated AES-256-GCM ciphertext.
+              Enter your content to create a standard QR right away, or add a password to seal it
+              with AES-256-GCM encryption.
             </p>
           </div>
         ) : (
@@ -606,41 +670,53 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             {previewMode === 'qr' ? (
               <div className="qr-physical-card">
                 <img
-                  src={qrMeta.dataUrl}
-                  alt="Encrypted LocQR code"
+                  src={output.qrMeta.dataUrl}
+                  alt={output.isEncrypted ? 'Encrypted LocQR code' : 'Standard unencrypted QR code'}
                   className="qr-image"
                 />
                 <div className="qr-card-footer">
                   {publicLabel.trim() && (
                     <div className="qr-public-label">{publicLabel.trim()}</div>
                   )}
-                  <div className="qr-card-stamp">LOCQR · AES-256-GCM ENCRYPTED</div>
+                  <div className="qr-card-stamp">
+                    {output.isEncrypted
+                      ? 'LOCQR · AES-256-GCM ENCRYPTED'
+                      : 'LOCQR · STANDARD QR (UNENCRYPTED)'}
+                  </div>
                 </div>
               </div>
             ) : (
               <div className="plain-sight-box">
                 <div className="plain-sight-header">
                   <span>STANDARD CAMERA READOUT</span>
-                  <span>{encResult.payload.length} chars</span>
+                  <span>{output.payload.length} chars</span>
                 </div>
-                <pre className="cipher-code">{encResult.payload}</pre>
+                <pre className="cipher-code">{output.payload}</pre>
                 <p className="plain-sight-note">
-                  Anyone scanning this QR with an ordinary phone camera or third-party app sees
-                  only this authenticated ciphertext. Plaintext and payload type remain completely
-                  unreadable without your key.
+                  {output.isEncrypted
+                    ? 'Anyone scanning this QR with an ordinary phone camera sees only this authenticated ciphertext. Plaintext and content type stay unreadable without your key.'
+                    : 'No password was set — any standard phone camera or QR reader can read this plaintext directly. Enter a password above to lock it with AES-256-GCM.'}
                 </p>
               </div>
             )}
 
-            <div className="telemetry-bar" aria-label="Cryptographic metadata">
-              <span className="telemetry-badge">
-                <ShieldCheck size={13} />
-                <span>QR v{qrMeta.version} · {qrMeta.scannability}</span>
+            <div className="telemetry-bar" aria-label="QR payload metadata">
+              <span className={`telemetry-badge${output.isEncrypted ? '' : ' is-plain'}`}>
+                {output.isEncrypted ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
+                <span>
+                  {output.isEncrypted ? 'Encrypted' : 'Unencrypted'} · QR v{output.qrMeta.version}{' '}
+                  · {output.qrMeta.scannability}
+                </span>
               </span>
-              <span>
-                {encResult.ciphertextBytes}B sealed{encResult.compressed ? ' · deflated' : ''} ·
-                salt #{encResult.saltHexPreview}
-              </span>
+              {output.encResult ? (
+                <span>
+                  {output.encResult.ciphertextBytes}B sealed
+                  {output.encResult.compressed ? ' · deflated' : ''} · salt #
+                  {output.encResult.saltHexPreview}
+                </span>
+              ) : (
+                <span>{output.payload.length} chars plaintext</span>
+              )}
             </div>
 
             <div className="qr-action-grid">
@@ -690,17 +766,17 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
                 id="btn-copy-cipher"
                 type="button"
                 className="inline-link-btn"
-                onClick={() => void handleCopyCiphertext()}
+                onClick={() => void handleCopyRawPayload()}
               >
                 <Copy size={13} />
-                <span>Copy Ciphertext</span>
+                <span>{output.isEncrypted ? 'Copy Ciphertext' : 'Copy QR Text'}</span>
               </button>
 
               <button
                 id="btn-test-unlock"
                 type="button"
                 className="inline-link-btn"
-                onClick={() => onTestUnlock(encResult.payload)}
+                onClick={() => onTestUnlock(output.payload)}
               >
                 <span>Test in Scanner</span>
                 <ArrowRight size={13} />

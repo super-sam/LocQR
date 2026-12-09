@@ -1,5 +1,6 @@
 import jsQR from 'jsqr'
 import QRCode from 'qrcode'
+import type { LocQRSecret } from './crypto'
 
 export type ErrorCorrectionLevel = 'L' | 'M' | 'Q' | 'H'
 
@@ -9,6 +10,27 @@ export interface QrRenderMeta {
   scannability: 'Crisp' | 'Balanced' | 'Dense'
   svgString: string
   dataUrl: string
+}
+
+/**
+ * Formats a LocQRSecret into standard unencrypted QR plaintext when the user
+ * intentionally creates a QR code without a password.
+ */
+export function formatPlaintextPayload(secret: LocQRSecret): string {
+  if (secret.kind === 'text') {
+    return secret.text
+  }
+  if (secret.kind === 'url') {
+    const trimmed = secret.url.trim()
+    return /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed) ? trimmed : `https://${trimmed}`
+  }
+  const { service, username, password, notes } = secret.credentials
+  const lines: string[] = []
+  if (service.trim()) lines.push(`Service: ${service.trim()}`)
+  if (username.trim()) lines.push(`Username: ${username.trim()}`)
+  if (password) lines.push(`Password: ${password}`)
+  if (notes?.trim()) lines.push(`Notes: ${notes.trim()}`)
+  return lines.join('\n')
 }
 
 export async function renderQrCode(
@@ -62,6 +84,7 @@ export async function buildPrintableCardBlob(
   payload: string,
   ecLevel: ErrorCorrectionLevel,
   publicLabel?: string,
+  isEncrypted = true,
 ): Promise<Blob> {
   const label = publicLabel?.trim() ?? ''
   const width = 960
@@ -111,6 +134,10 @@ export async function buildPrintableCardBlob(
 
   ctx.textAlign = 'center'
 
+  const stampText = isEncrypted
+    ? 'LOCQR · AES-256-GCM ENCRYPTED'
+    : 'LOCQR · STANDARD QR (UNENCRYPTED)'
+
   if (label) {
     ctx.fillStyle = '#111315'
     ctx.font = '700 34px "Plus Jakarta Sans", system-ui, -apple-system, sans-serif'
@@ -119,7 +146,7 @@ export async function buildPrintableCardBlob(
 
     ctx.fillStyle = '#6B7280'
     ctx.font = '500 20px "JetBrains Mono", ui-monospace, monospace'
-    ctx.fillText('LOCQR · AES-256-GCM ENCRYPTED', width / 2, dividerY + 94)
+    ctx.fillText(stampText, width / 2, dividerY + 94)
   } else {
     ctx.fillStyle = '#111315'
     ctx.font = '700 26px "Plus Jakarta Sans", system-ui, -apple-system, sans-serif'
@@ -127,7 +154,7 @@ export async function buildPrintableCardBlob(
 
     ctx.fillStyle = '#6B7280'
     ctx.font = '500 18px "JetBrains Mono", ui-monospace, monospace'
-    ctx.fillText('AES-256-GCM ENCRYPTED PAYLOAD', width / 2, dividerY + 76)
+    ctx.fillText(stampText, width / 2, dividerY + 76)
   }
 
   return new Promise<Blob>((resolve, reject) => {

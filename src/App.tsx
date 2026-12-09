@@ -34,8 +34,11 @@ export function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [pendingUnlockPayload, setPendingUnlockPayload] = useState<string | null>(null)
   const [unlockSessionKey, setUnlockSessionKey] = useState(0)
+  const [autoStartCameraTrigger, setAutoStartCameraTrigger] = useState(0)
+  const [isScannerActive, setIsScannerActive] = useState(false)
   const [showShortcutGuide, setShowShortcutGuide] = useState(false)
   const toastTimerRef = useRef<number | null>(null)
+  const workspaceRef = useRef<HTMLDivElement | null>(null)
 
   const {
     canNativeInstall,
@@ -111,9 +114,22 @@ export function App() {
   const handleSwitchMode = (nextMode: AppMode) => {
     if (nextMode === 'lock') {
       setPendingUnlockPayload(null)
+      setIsScannerActive(false)
     }
     setMode(nextMode)
   }
+
+  const handleMobileQuickScan = () => {
+    setPendingUnlockPayload(null)
+    setUnlockSessionKey((k) => k + 1)
+    setAutoStartCameraTrigger((t) => t + 1)
+    setMode('unlock')
+    window.setTimeout(() => {
+      workspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 40)
+  }
+
+  const showFloatingScanFab = !isScannerActive && !showShortcutGuide
 
   return (
     <div id="top" className={`app-shell${shouldShowBanner ? ' has-install-banner' : ''}`}>
@@ -132,8 +148,8 @@ export function App() {
             <div className="hero-copy">
               <h1 className="hero-title">Hide sensitive data in plain sight.</h1>
               <p className="hero-subtitle">
-                Encrypt notes, links, and credentials locally into standard QR codes. Regular
-                scanners see only unreadable ciphertext.
+                Create standard or AES-256-GCM encrypted QR codes locally. Locked codes appear
+                only as unreadable ciphertext to regular scanners.
               </p>
             </div>
 
@@ -147,7 +163,7 @@ export function App() {
                 onClick={() => handleSwitchMode('lock')}
               >
                 <Lock size={16} />
-                <span>Lock QR</span>
+                <span>Create / Lock</span>
               </button>
               <button
                 id="tab-mode-unlock"
@@ -174,15 +190,19 @@ export function App() {
             </div>
           )}
 
-          {mode === 'lock' ? (
-            <LockPanel onToast={showToast} onTestUnlock={handleTestUnlock} />
-          ) : (
-            <UnlockPanel
-              key={unlockSessionKey}
-              initialPayload={pendingUnlockPayload}
-              onToast={showToast}
-            />
-          )}
+          <div ref={workspaceRef}>
+            {mode === 'lock' ? (
+              <LockPanel onToast={showToast} onTestUnlock={handleTestUnlock} />
+            ) : (
+              <UnlockPanel
+                key={unlockSessionKey}
+                initialPayload={pendingUnlockPayload}
+                autoStartCameraTrigger={autoStartCameraTrigger}
+                onScannerActiveChange={setIsScannerActive}
+                onToast={showToast}
+              />
+            )}
+          </div>
 
           <HowItWorks />
         </div>
@@ -202,6 +222,19 @@ export function App() {
           </a>
         </div>
       </footer>
+
+      {showFloatingScanFab && (
+        <button
+          id="btn-mobile-quick-scan"
+          type="button"
+          className="mobile-scan-fab"
+          onClick={handleMobileQuickScan}
+          aria-label="Quick scan QR code"
+        >
+          <ScanLine size={20} strokeWidth={2.2} />
+          <span>Scan</span>
+        </button>
+      )}
 
       <InstallShortcutBanner
         visible={shouldShowBanner}

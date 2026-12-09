@@ -5,10 +5,20 @@ export function HowItWorks() {
         <h2 id="how-it-works-title" className="section-title">
           How LocQR Protects Data in Plain Sight
         </h2>
-        <span className="section-kicker">ZERO-KNOWLEDGE · CLIENT-SIDE ONLY</span>
+        <span className="section-kicker">
+          <span className="desktop-kicker">ZERO-KNOWLEDGE · CLIENT-SIDE ONLY</span>
+          <span className="mobile-swipe-hint" aria-hidden="true">
+            Swipe steps →
+          </span>
+        </span>
       </div>
 
-      <div className="steps-grid">
+      <div
+        id="how-it-works-scroller"
+        className="steps-grid"
+        role="region"
+        aria-label="How LocQR works steps"
+      >
         <article className="step-card">
           <span className="step-index">01 / INPUT</span>
           <h3 className="step-heading">Enter Sensitive Content</h3>
@@ -20,10 +30,10 @@ export function HowItWorks() {
 
         <article className="step-card">
           <span className="step-index">02 / ENCRYPT</span>
-          <h3 className="step-heading">Derive Key &amp; Seal</h3>
+          <h3 className="step-heading">Optional Key &amp; Seal</h3>
           <p className="step-body">
-            Web Crypto derives a 256-bit key via PBKDF2-SHA256 with a fresh random salt and
-            seals your data using authenticated AES-256-GCM.
+            Add a passphrase to seal your data with PBKDF2-SHA256 &amp; AES-256-GCM, or leave
+            the key blank to create a standard unencrypted QR.
           </p>
         </article>
 
@@ -31,8 +41,8 @@ export function HowItWorks() {
           <span className="step-index">03 / ENCODE</span>
           <h3 className="step-heading">Encode as Standard QR</h3>
           <p className="step-body">
-            Only the opaque ciphertext is written into the QR matrix. Third-party cameras see
-            random base64url bytes — never your plaintext.
+            When locked, only opaque ciphertext is written into the QR matrix. Third-party
+            cameras see random base64url bytes — never your plaintext.
           </p>
         </article>
 
@@ -40,8 +50,8 @@ export function HowItWorks() {
           <span className="step-index">04 / UNLOCK</span>
           <h3 className="step-heading">Scan &amp; Decrypt Offline</h3>
           <p className="step-body">
-            Scan with LocQR&apos;s built-in camera or image reader and provide your key. Tampered
-            or mistyped payloads are rejected automatically.
+            Scan with LocQR&apos;s built-in camera or image reader. Plain QR codes display
+            instantly; locked QR codes prompt for your key offline.
           </p>
         </article>
       </div>
