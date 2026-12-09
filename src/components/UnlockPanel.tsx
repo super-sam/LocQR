@@ -260,7 +260,9 @@ export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
             }}
           >
             <ImageUp size={14} />
-            <span>Upload Image</span>
+            <span>
+              <span className="hide-xs">Upload </span>Image
+            </span>
           </button>
 
           <button
@@ -275,7 +277,9 @@ export function UnlockPanel({ initialPayload, onToast }: UnlockPanelProps) {
             }}
           >
             <ClipboardPaste size={14} />
-            <span>Paste Ciphertext</span>
+            <span>
+              Paste<span className="hide-xs"> Ciphertext</span>
+            </span>
           </button>
         </div>
 

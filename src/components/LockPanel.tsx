@@ -248,7 +248,9 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             onClick={() => setKind('text')}
           >
             <FileText size={14} />
-            <span>Note / Text</span>
+            <span>
+              Note<span className="hide-xs"> / Text</span>
+            </span>
           </button>
           <button
             id="tab-kind-url"
@@ -259,7 +261,9 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             onClick={() => setKind('url')}
           >
             <Link2 size={14} />
-            <span>URL / Link</span>
+            <span>
+              URL<span className="hide-xs"> / Link</span>
+            </span>
           </button>
           <button
             id="tab-kind-creds"

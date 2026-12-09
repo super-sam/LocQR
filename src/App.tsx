@@ -2,6 +2,10 @@ import { AlertTriangle, Lock, ScanLine } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Header } from './components/Header'
 import { HowItWorks } from './components/HowItWorks'
+import {
+  InstallShortcutBanner,
+  ShortcutGuideModal,
+} from './components/InstallShortcutBanner'
 import { LockPanel } from './components/LockPanel'
 import { Toast } from './components/Toast'
 import { UnlockPanel } from './components/UnlockPanel'
@@ -18,15 +22,32 @@ function getInitialTheme(): 'light' | 'dark' {
   return 'light'
 }
 
+function getInitialMode(): AppMode {
+  if (typeof window === 'undefined') return 'lock'
+  const params = new URLSearchParams(window.location.search)
+  return params.get('mode') === 'unlock' ? 'unlock' : 'lock'
+}
+
 export function App() {
-  const [mode, setMode] = useState<AppMode>('lock')
+  const [mode, setMode] = useState<AppMode>(getInitialMode)
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [pendingUnlockPayload, setPendingUnlockPayload] = useState<string | null>(null)
   const [unlockSessionKey, setUnlockSessionKey] = useState(0)
+  const [showShortcutGuide, setShowShortcutGuide] = useState(false)
   const toastTimerRef = useRef<number | null>(null)
 
-  const { canInstall, isOffline, triggerInstall } = usePwaInstall()
+  const {
+    canNativeInstall,
+    isOffline,
+    platform,
+    isIosSafari,
+    shouldShowBanner,
+    showHeaderShortcutAction,
+    triggerNativeInstall,
+    dismissBanner,
+  } = usePwaInstall()
+
   const cryptoAvailable = isWebCryptoAvailable()
 
   const showToast = useCallback((message: string) => {
@@ -47,6 +68,15 @@ export function App() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!showShortcutGuide) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowShortcutGuide(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [showShortcutGuide])
+
   const handleToggleTheme = () => {
     setTheme((prev) => {
       const next = prev === 'dark' ? 'light' : 'dark'
@@ -60,11 +90,16 @@ export function App() {
     })
   }
 
-  const handleInstall = async () => {
-    const accepted = await triggerInstall()
-    if (accepted) {
-      showToast('LocQR installed for offline use')
+  const handleShortcutInstall = async () => {
+    if (canNativeInstall) {
+      const outcome = await triggerNativeInstall()
+      if (outcome === 'accepted') {
+        setShowShortcutGuide(false)
+        showToast('LocQR shortcut added to your Home Screen')
+      }
+      return
     }
+    setShowShortcutGuide(true)
   }
 
   const handleTestUnlock = (payload: string) => {
@@ -81,13 +116,14 @@ export function App() {
   }
 
   return (
-    <div id="top" className="app-shell">
+    <div id="top" className={`app-shell${shouldShowBanner ? ' has-install-banner' : ''}`}>
       <Header
         theme={theme}
         onToggleTheme={handleToggleTheme}
-        canInstall={canInstall}
+        showShortcutAction={showHeaderShortcutAction}
+        canNativeInstall={canNativeInstall}
         isOffline={isOffline}
-        onInstall={() => void handleInstall()}
+        onShortcutAction={() => void handleShortcutInstall()}
       />
 
       <main className="main-content">
@@ -166,6 +202,23 @@ export function App() {
           </a>
         </div>
       </footer>
+
+      <InstallShortcutBanner
+        visible={shouldShowBanner}
+        canNativeInstall={canNativeInstall}
+        platform={platform}
+        onInstallClick={() => void handleShortcutInstall()}
+        onDismiss={dismissBanner}
+      />
+
+      <ShortcutGuideModal
+        open={showShortcutGuide}
+        platform={platform}
+        isIosSafari={isIosSafari}
+        canNativeInstall={canNativeInstall}
+        onTriggerNativeInstall={() => void handleShortcutInstall()}
+        onClose={() => setShowShortcutGuide(false)}
+      />
 
       <Toast message={toastMessage} />
     </div>

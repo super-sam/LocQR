@@ -1,20 +1,22 @@
-import { Download, Moon, ShieldCheck, Sun, WifiOff } from 'lucide-react'
+import { Download, Moon, ShieldCheck, Smartphone, Sun, WifiOff } from 'lucide-react'
 import { BrandMark } from './BrandMark'
 
 interface HeaderProps {
   theme: 'light' | 'dark'
   onToggleTheme: () => void
-  canInstall: boolean
+  showShortcutAction: boolean
+  canNativeInstall: boolean
   isOffline: boolean
-  onInstall: () => void
+  onShortcutAction: () => void
 }
 
 export function Header({
   theme,
   onToggleTheme,
-  canInstall,
+  showShortcutAction,
+  canNativeInstall,
   isOffline,
-  onInstall,
+  onShortcutAction,
 }: HeaderProps) {
   return (
     <header className="site-header">
@@ -42,16 +44,16 @@ export function Header({
             </span>
           </span>
 
-          {canInstall && (
+          {showShortcutAction && (
             <button
               id="btn-install-pwa"
               type="button"
               className="icon-btn install-btn"
-              onClick={onInstall}
-              title="Install LocQR as an offline app"
+              onClick={onShortcutAction}
+              title="Add LocQR shortcut icon to your Home Screen"
             >
-              <Download size={15} />
-              <span>Install App</span>
+              {canNativeInstall ? <Download size={15} /> : <Smartphone size={15} />}
+              <span className="install-btn-label">Add Shortcut</span>
             </button>
           )}
 

@@ -95,11 +95,13 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  overflow-x: clip;
 }
 
 body {
   margin: 0;
   min-height: 100dvh;
+  overflow-x: clip;
   font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.55;
@@ -1400,11 +1402,17 @@ button {
 /* Toast Notification */
 .toast-region {
   position: fixed;
-  bottom: 22px;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 60;
+  z-index: 70;
   pointer-events: none;
+  width: max-content;
+  max-width: calc(100vw - 28px);
+}
+
+.has-install-banner .toast-region {
+  bottom: calc(108px + env(safe-area-inset-bottom, 0px));
 }
 
 .toast-pill {
@@ -1432,6 +1440,227 @@ button {
   }
 }
 
+/* Mobile Add-to-Home-Screen Shortcut Banner */
+.install-banner {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 55;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.install-banner-inner {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-elevated);
+  animation: sheet-up 0.26s var(--ease-out);
+}
+
+.install-banner-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.install-banner-brand svg {
+  flex-shrink: 0;
+}
+
+.install-banner-copy {
+  min-width: 0;
+}
+
+.install-banner-title {
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink-primary);
+}
+
+.install-banner-sub {
+  font-size: 0.77rem;
+  line-height: 1.35;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+}
+
+.install-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.install-banner-cta {
+  width: auto;
+  min-height: 38px;
+  padding: 8px 13px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.install-banner-close {
+  width: 34px;
+  height: 34px;
+}
+
+.has-install-banner .site-footer {
+  padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Shortcut Guide Modal / Mobile Bottom Sheet */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(10, 12, 15, 0.56);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: fade-in 0.18s ease;
+}
+
+.modal-sheet {
+  width: 100%;
+  max-width: 440px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  box-shadow: var(--shadow-elevated);
+  padding: 22px;
+  animation: sheet-up 0.24s var(--ease-out);
+}
+
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.modal-title-group svg {
+  flex-shrink: 0;
+}
+
+.modal-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.modal-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.modal-note {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.modal-tip {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.guide-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.guide-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.guide-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.guide-step strong {
+  display: block;
+  font-size: 0.87rem;
+  color: var(--ink-primary);
+  margin-bottom: 2px;
+}
+
+.guide-step p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 900px) {
   .workspace-grid {
@@ -1448,33 +1677,183 @@ button {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 640px) {
+  .site-header {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .header-inner {
+    min-height: 58px;
+    gap: 10px;
+  }
+
+  .brand-tag {
+    display: none;
+  }
+
   .container {
     padding: 0 14px;
   }
 
-  .surface-card {
-    padding: 18px;
+  .main-content {
+    padding: 18px 0 48px;
   }
 
   .workspace-hero {
-    margin-bottom: 18px;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+
+  .hero-title {
+    font-size: 1.48rem;
+  }
+
+  .hero-subtitle {
+    font-size: 0.88rem;
+  }
+
+  .surface-card {
+    padding: 16px;
+    border-radius: 15px;
   }
 
   .mode-switch {
     width: 100%;
   }
 
+  .mode-tab {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 0.88rem;
+  }
+
+  .sub-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .sub-tab {
+    justify-content: center;
+    min-height: 40px;
+    padding: 6px 8px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+
+  .hide-xs {
+    display: none;
+  }
+
+  /* Prevent iOS Safari auto-zoom on form inputs */
+  .text-input,
+  .text-area {
+    font-size: 16px;
+    padding: 11px 12px;
+  }
+
+  .text-input.mono,
+  .text-area.mono {
+    font-size: 16px;
+  }
+
+  .btn-primary {
+    min-height: 48px;
+    font-size: 0.95rem;
+  }
+
+  .btn-secondary {
+    min-height: 42px;
+  }
+
+  .icon-btn {
+    min-height: 38px;
+  }
+
   .field-row {
     grid-template-columns: 1fr;
+  }
+
+  .status-chip {
+    padding: 6px 8px;
   }
 
   .status-chip-text {
     display: none;
   }
 
+  .scanner-viewport {
+    aspect-ratio: 1 / 1;
+    max-height: 340px;
+  }
+
+  .qr-empty-state {
+    min-height: 240px;
+    padding: 24px 16px;
+  }
+
+  .qr-action-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .card-header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .cred-row {
+    flex-wrap: wrap;
+  }
+
+  /* Native bottom sheet presentation on mobile */
+  .modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .modal-sheet {
+    max-width: none;
+    border-radius: 22px 22px 0 0;
+    border-bottom: none;
+    padding: 20px 18px calc(22px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .install-banner-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .install-banner-actions {
+    width: 100%;
+  }
+
+  .install-banner-cta {
+    flex: 1;
+    min-height: 42px;
+  }
+
+  .has-install-banner .site-footer {
+    padding-bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .has-install-banner .toast-region {
+    bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+  }
+
   .steps-grid,
   .spec-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 380px) {
+  .install-btn-label {
+    display: none;
+  }
+
+  .qr-action-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -1495,6 +1874,8 @@ button {
   .architecture-section,
   .site-footer,
   .toast-region,
+  .install-banner,
+  .modal-backdrop,
   .card-header {
     display: none !important;
   }

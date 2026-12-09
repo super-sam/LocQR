@@ -19,8 +19,9 @@ export default defineConfig({
         description:
           'Hide sensitive data in plain sight. Zero-knowledge AES-256-GCM encrypted QR code generator and scanner.',
         theme_color: '#111315',
-        background_color: '#F6F5F1',
+        background_color: '#F5F4EF',
         display: 'standalone',
+        display_override: ['standalone', 'minimal-ui'],
         orientation: 'portrait-primary',
         scope: BASE_PATH,
         start_url: BASE_PATH,
@@ -43,6 +44,22 @@ export default defineConfig({
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
+          },
+        ],
+        shortcuts: [
+          {
+            name: 'Scan & Unlock QR',
+            short_name: 'Scan QR',
+            description: 'Open the encrypted QR scanner immediately',
+            url: `${BASE_PATH}?mode=unlock`,
+            icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+          },
+          {
+            name: 'Lock Secret QR',
+            short_name: 'Lock QR',
+            description: 'Encrypt text, links, or credentials into a QR code',
+            url: `${BASE_PATH}?mode=lock`,
+            icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
           },
         ],
       },
