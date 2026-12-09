@@ -24,6 +24,9 @@ export function formatPlaintextPayload(secret: LocQRSecret): string {
     const trimmed = secret.url.trim()
     return /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed) ? trimmed : `https://${trimmed}`
   }
+  if (secret.kind === 'image') {
+    return `data:${secret.image.mimeType};base64,${secret.image.base64}`
+  }
   const { service, username, password, notes } = secret.credentials
   const lines: string[] = []
   if (service.trim()) lines.push(`Service: ${service.trim()}`)

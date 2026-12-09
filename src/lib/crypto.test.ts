@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   LOCQR_PREFIX,
   LocQRCryptoError,
+  bytesToBase64,
   decryptPayload,
   encryptSecret,
   getSafeHref,
   inspectLocQRPayload,
   isLocQRPayload,
+  isSafeImageDataUrl,
 } from './crypto'
 import { evaluateKeyStrength, generatePassphrase } from './passphrase'
 import { formatPlaintextPayload } from './qr'
@@ -59,6 +61,23 @@ describe('LocQR Crypto Engine (AES-256-GCM + PBKDF2-SHA256)', () => {
     expect(decrypted).toEqual(secret)
   })
 
+  it('encrypts and decrypts binary image payloads with optional caption cleanly', async () => {
+    const sampleBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50])
+    const base64 = bytesToBase64(sampleBytes)
+    const secret = {
+      kind: 'image' as const,
+      image: {
+        mimeType: 'image/webp' as const,
+        base64,
+        caption: 'Key diagram',
+      },
+    }
+    const encrypted = await encryptSecret(secret, 'img-vault-key')
+    expect(encrypted.payload.startsWith(LOCQR_PREFIX)).toBe(true)
+    const decrypted = await decryptPayload(encrypted.payload, 'img-vault-key')
+    expect(decrypted).toEqual(secret)
+  })
+
   it('compresses repetitive longer payloads transparently', async () => {
     const longNote = 'Recovery shard alpha-7: '.repeat(12)
     const encrypted = await encryptSecret({ kind: 'text', text: longNote }, 'long-key-test')
@@ -97,11 +116,14 @@ describe('LocQR Crypto Engine (AES-256-GCM + PBKDF2-SHA256)', () => {
     expect(isLocQRPayload('https://example.com')).toBe(false)
   })
 
-  it('blocks unsafe URL schemes in getSafeHref', () => {
+  it('blocks unsafe URL schemes and SVG image Data URLs', () => {
     expect(getSafeHref('https://example.com/path')).toBe('https://example.com/path')
     expect(getSafeHref('example.com/vault')).toBe('https://example.com/vault')
     expect(getSafeHref('javascript:alert(1)')).toBeNull()
     expect(getSafeHref('data:text/html,<script>alert(1)</script>')).toBeNull()
+
+    expect(isSafeImageDataUrl('data:image/webp;base64,UklGRiQAAABXRUJQ')).toBe(true)
+    expect(isSafeImageDataUrl('data:image/svg+xml;base64,PHN2Zz4=')).toBe(false)
   })
 
   it('generates strong memorable passphrases', () => {
@@ -116,6 +138,12 @@ describe('LocQR Crypto Engine (AES-256-GCM + PBKDF2-SHA256)', () => {
     expect(formatPlaintextPayload({ kind: 'url', url: 'example.com/docs' })).toBe(
       'https://example.com/docs',
     )
+    expect(
+      formatPlaintextPayload({
+        kind: 'image',
+        image: { mimeType: 'image/webp', base64: 'UklGRg==' },
+      }),
+    ).toBe('data:image/webp;base64,UklGRg==')
     expect(
       formatPlaintextPayload({
         kind: 'credentials',

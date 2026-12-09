@@ -9,22 +9,31 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Image as ImageIcon,
+  ImageUp,
   KeyRound,
   Link2,
   Lock,
   LockOpen,
   Printer,
   QrCode,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react'
-import { type FormEvent, useMemo, useState } from 'react'
+import { type DragEvent, type FormEvent, useMemo, useRef, useState } from 'react'
 import {
   type EncryptResult,
   type LocQRSecret,
   type SecretKind,
   encryptSecret,
 } from '../lib/crypto'
+import {
+  type CompressedImageResult,
+  type ImageFitPreset,
+  compressImageForQr,
+  formatBytes,
+} from '../lib/image'
 import { evaluateKeyStrength, generatePassphrase } from '../lib/passphrase'
 import {
   type ErrorCorrectionLevel,
@@ -44,6 +53,7 @@ interface GeneratedOutput {
   isEncrypted: boolean
   encResult: EncryptResult | null
   qrMeta: QrRenderMeta
+  usedEcLevel: ErrorCorrectionLevel
 }
 
 const EC_OPTIONS: { level: ErrorCorrectionLevel; pct: string; hint: string }[] = [
@@ -52,6 +62,8 @@ const EC_OPTIONS: { level: ErrorCorrectionLevel; pct: string; hint: string }[] =
   { level: 'Q', pct: '25%', hint: 'Print & stickers' },
   { level: 'H', pct: '30%', hint: 'Max damage recovery' },
 ]
+
+const EC_FALLBACK_ORDER: ErrorCorrectionLevel[] = ['H', 'Q', 'M', 'L']
 
 export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   const [kind, setKind] = useState<SecretKind>('text')
@@ -70,6 +82,15 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   const [credNotes, setCredNotes] = useState('')
   const [showCredPassword, setShowCredPassword] = useState(false)
 
+  // Image state
+  const [sourceImageFile, setSourceImageFile] = useState<File | null>(null)
+  const [imagePreset, setImagePreset] = useState<ImageFitPreset>('scannable')
+  const [compressedImage, setCompressedImage] = useState<CompressedImageResult | null>(null)
+  const [imageCaption, setImageCaption] = useState('')
+  const [isCompressingImage, setIsCompressingImage] = useState(false)
+  const [isDraggingImage, setIsDraggingImage] = useState(false)
+  const imageFileInputRef = useRef<HTMLInputElement | null>(null)
+
   // Key & QR Options (Key is optional — empty creates a standard unencrypted QR)
   const [passphrase, setPassphrase] = useState('')
   const [showKey, setShowKey] = useState(false)
@@ -86,12 +107,61 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   const keyStrength = useMemo(() => evaluateKeyStrength(passphrase), [passphrase])
   const willEncrypt = passphrase.length > 0
 
-  const buildSecretObject = (): LocQRSecret => {
+  const runImageCompression = async (
+    file: File,
+    preset: ImageFitPreset,
+    encrypted: boolean,
+  ) => {
+    setError(null)
+    setIsCompressingImage(true)
+    try {
+      const result = await compressImageForQr(file, preset, encrypted)
+      setSourceImageFile(file)
+      setCompressedImage(result)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to process image.')
+    } finally {
+      setIsCompressingImage(false)
+    }
+  }
+
+  const handleSelectImageFile = (file: File) => {
+    void runImageCompression(file, imagePreset, willEncrypt)
+  }
+
+  const handleImageDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    setIsDraggingImage(false)
+    const file = e.dataTransfer.files?.[0]
+    if (file) {
+      handleSelectImageFile(file)
+    }
+  }
+
+  const handleChangeImagePreset = (nextPreset: ImageFitPreset) => {
+    setImagePreset(nextPreset)
+    if (sourceImageFile) {
+      void runImageCompression(sourceImageFile, nextPreset, willEncrypt)
+    }
+  }
+
+  const buildSecretObject = (imageOverride?: CompressedImageResult | null): LocQRSecret => {
     if (kind === 'text') {
       return { kind: 'text', text: secretText }
     }
     if (kind === 'url') {
       return { kind: 'url', url: secretUrl, title: urlTitle || undefined }
+    }
+    if (kind === 'image') {
+      const img = imageOverride ?? compressedImage
+      return {
+        kind: 'image',
+        image: {
+          mimeType: img?.mimeType ?? 'image/webp',
+          base64: img?.base64 ?? '',
+          caption: imageCaption.trim() || undefined,
+        },
+      }
     }
     return {
       kind: 'credentials',
@@ -107,12 +177,40 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   const hasContent = useMemo(() => {
     if (kind === 'text') return secretText.trim().length > 0
     if (kind === 'url') return secretUrl.trim().length > 0
+    if (kind === 'image') return Boolean(compressedImage && !isCompressingImage)
     return (
       credService.trim().length > 0 ||
       credUsername.trim().length > 0 ||
       credPassword.length > 0
     )
-  }, [kind, secretText, secretUrl, credService, credUsername, credPassword])
+  }, [
+    kind,
+    secretText,
+    secretUrl,
+    compressedImage,
+    isCompressingImage,
+    credService,
+    credUsername,
+    credPassword,
+  ])
+
+  const renderWithEcFallback = async (
+    payload: string,
+    preferred: ErrorCorrectionLevel,
+  ): Promise<{ qrMeta: QrRenderMeta; usedEcLevel: ErrorCorrectionLevel }> => {
+    const startIdx = EC_FALLBACK_ORDER.indexOf(preferred)
+    const candidates = EC_FALLBACK_ORDER.slice(startIdx === -1 ? 2 : startIdx)
+    let lastError: unknown = null
+    for (const candidate of candidates) {
+      try {
+        const qrMeta = await renderQrCode(payload, candidate)
+        return { qrMeta, usedEcLevel: candidate }
+      } catch (err) {
+        lastError = err
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('Payload exceeds max QR capacity.')
+  }
 
   const handleGenerate = async (e: FormEvent) => {
     e.preventDefault()
@@ -120,42 +218,65 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     setIsGenerating(true)
 
     try {
-      const secret = buildSecretObject()
+      // Ensure image fits the exact encrypted vs unencrypted budget if user toggled password after uploading
+      let readyImage = compressedImage
+      if (kind === 'image' && sourceImageFile && compressedImage) {
+        const budgetMismatch =
+          !willEncrypt && compressedImage.dataUrl.length > 2300
+        if (budgetMismatch) {
+          readyImage = await compressImageForQr(sourceImageFile, imagePreset, false)
+          setCompressedImage(readyImage)
+        }
+      }
+
+      const secret = buildSecretObject(readyImage)
       if (willEncrypt) {
         const encResult = await encryptSecret(secret, passphrase)
-        const qrMeta = await renderQrCode(encResult.payload, ecLevel)
+        const { qrMeta, usedEcLevel } = await renderWithEcFallback(encResult.payload, ecLevel)
+        if (usedEcLevel !== ecLevel) {
+          setEcLevel(usedEcLevel)
+        }
         setOutput({
           payload: encResult.payload,
           isEncrypted: true,
           encResult,
           qrMeta,
+          usedEcLevel,
         })
         setPreviewMode('qr')
-        onToast('Encrypted QR locked with AES-256-GCM')
+        onToast(
+          usedEcLevel !== ecLevel
+            ? `Encrypted QR locked (auto-adjusted EC to ${usedEcLevel} to fit image)`
+            : 'Encrypted QR locked with AES-256-GCM',
+        )
       } else {
         const plainPayload = formatPlaintextPayload(secret)
         if (!plainPayload.trim()) {
           setError('Enter content before generating a QR code.')
           return
         }
-        const qrMeta = await renderQrCode(plainPayload, ecLevel)
+        const { qrMeta, usedEcLevel } = await renderWithEcFallback(plainPayload, ecLevel)
+        if (usedEcLevel !== ecLevel) {
+          setEcLevel(usedEcLevel)
+        }
         setOutput({
           payload: plainPayload,
           isEncrypted: false,
           encResult: null,
           qrMeta,
+          usedEcLevel,
         })
         setPreviewMode('qr')
         onToast('Standard QR generated (no password)')
       }
     } catch (err) {
       const msg =
-        err instanceof Error
-          ? err.message
-          : 'Failed to encode payload into QR matrix.'
+        err instanceof Error ? err.message : 'Failed to encode payload into QR matrix.'
       if (msg.toLowerCase().includes('amount of data is too big')) {
         setError(
-          'Payload exceeds QR capacity at this error-correction level. Shorten the content or lower Error Correction to L.',
+          kind === 'image'
+            ? 'Image is slightly too large for a single QR code. Switch to "Scannable" preset or pick a simpler image.'
+            : 'Payload exceeds QR capacity at this error-correction level. Shorten the content or lower Error Correction to L.',
         )
       } else {
         setError(msg)
@@ -182,18 +303,30 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     }
   }
 
+  const handleCopyImageBase64 = async () => {
+    if (!compressedImage) return
+    try {
+      await navigator.clipboard.writeText(compressedImage.dataUrl)
+      onToast('Compressed image Base64 Data URL copied')
+    } catch {
+      onToast('Copy failed')
+    }
+  }
+
   const handleDownloadPng = async () => {
     if (!output) return
     try {
       const blob = await buildPrintableCardBlob(
         output.payload,
-        ecLevel,
+        output.usedEcLevel,
         publicLabel,
         output.isEncrypted,
       )
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
-      const safeName = (publicLabel.trim() || (output.isEncrypted ? 'locqr-vault' : 'locqr-standard'))
+      const safeName = (
+        publicLabel.trim() || (output.isEncrypted ? 'locqr-vault' : 'locqr-standard')
+      )
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '')
@@ -212,7 +345,9 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     const blob = new Blob([output.qrMeta.svgString], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    const safeName = (publicLabel.trim() || (output.isEncrypted ? 'locqr-vault' : 'locqr-standard'))
+    const safeName = (
+      publicLabel.trim() || (output.isEncrypted ? 'locqr-vault' : 'locqr-standard')
+    )
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
@@ -232,7 +367,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
       }
       const blob = await buildPrintableCardBlob(
         output.payload,
-        ecLevel,
+        output.usedEcLevel,
         publicLabel,
         output.isEncrypted,
       )
@@ -247,7 +382,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     if (!output) return
     try {
       await navigator.clipboard.writeText(output.payload)
-      onToast(output.isEncrypted ? 'Ciphertext string copied' : 'QR text copied')
+      onToast(output.isEncrypted ? 'Ciphertext string copied' : 'QR payload copied')
     } catch {
       onToast('Copy failed')
     }
@@ -258,12 +393,10 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     if (output) {
       try {
         const qrMeta = await renderQrCode(output.payload, nextLevel)
-        setOutput({ ...output, qrMeta })
+        setOutput({ ...output, qrMeta, usedEcLevel: nextLevel })
         setError(null)
       } catch {
-        setError(
-          `Payload is too large for Error Correction ${nextLevel}. Try a lower level.`,
-        )
+        setError(`Payload is too large for Error Correction ${nextLevel}. Try a lower level.`)
       }
     }
   }
@@ -277,12 +410,10 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             {willEncrypt ? <Lock size={17} /> : <QrCode size={17} />}
             <span>{willEncrypt ? 'Lock Secret Payload' : 'Create QR Code'}</span>
           </h2>
-          <span className="card-caption">
-            {willEncrypt ? 'AES-256-GCM' : 'Standard QR'}
-          </span>
+          <span className="card-caption">{willEncrypt ? 'AES-256-GCM' : 'Standard QR'}</span>
         </div>
 
-        <div className="sub-tabs" role="tablist" aria-label="Content type">
+        <div className="sub-tabs has-four" role="tablist" aria-label="Content type">
           <button
             id="tab-kind-text"
             type="button"
@@ -318,7 +449,21 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             onClick={() => setKind('credentials')}
           >
             <KeyRound size={14} />
-            <span>Credentials</span>
+            <span>
+              <span className="hide-xs">Credentials</span>
+              <span className="show-xs">Logins</span>
+            </span>
+          </button>
+          <button
+            id="tab-kind-image"
+            type="button"
+            role="tab"
+            aria-selected={kind === 'image'}
+            className={`sub-tab${kind === 'image' ? ' is-active' : ''}`}
+            onClick={() => setKind('image')}
+          >
+            <ImageIcon size={14} />
+            <span>Image</span>
           </button>
         </div>
 
@@ -361,7 +506,8 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
               {willEncrypt && (
                 <div className="field-group">
                   <label htmlFor="input-url-title" className="field-label">
-                    Encrypted Title <span className="field-hint">(optional, hidden inside QR)</span>
+                    Encrypted Title{' '}
+                    <span className="field-hint">(optional, hidden inside QR)</span>
                   </label>
                   <input
                     id="input-url-title"
@@ -454,6 +600,145 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
                 />
               </div>
             </>
+          )}
+
+          {kind === 'image' && (
+            <div className="field-stack">
+              <input
+                ref={imageFileInputRef}
+                id="input-secret-image-file"
+                type="file"
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file) handleSelectImageFile(file)
+                  e.target.value = ''
+                }}
+              />
+
+              {!compressedImage ? (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className={`dropzone image-upload-zone${isDraggingImage ? ' is-dragging' : ''}`}
+                  onClick={() => imageFileInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      imageFileInputRef.current?.click()
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    setIsDraggingImage(true)
+                  }}
+                  onDragLeave={() => setIsDraggingImage(false)}
+                  onDrop={handleImageDrop}
+                >
+                  <ImageUp size={26} strokeWidth={1.7} />
+                  <span className="dropzone-title">
+                    {isCompressingImage
+                      ? 'Auto-fitting image for QR capacity…'
+                      : 'Drop an image or tap to choose'}
+                  </span>
+                  <span className="dropzone-sub">
+                    Auto-compressed locally to fit inside a single QR (best for icons, signatures,
+                    or compact thumbnails)
+                  </span>
+                </div>
+              ) : (
+                <div className="image-preview-card">
+                  <div className="image-preview-top">
+                    <div className="image-thumb-wrap">
+                      <img
+                        src={compressedImage.dataUrl}
+                        alt="Compressed QR image preview"
+                        className="image-thumb"
+                      />
+                    </div>
+                    <div className="image-meta-stack">
+                      <div className="image-meta-title">
+                        Auto-Fit Preview ({compressedImage.width}×{compressedImage.height} px)
+                      </div>
+                      <div className="image-meta-line">
+                        {compressedImage.mimeType.replace('image/', '').toUpperCase()} ·{' '}
+                        <strong>{formatBytes(compressedImage.compressedBytes)}</strong>{' '}
+                        <span>(from {formatBytes(compressedImage.originalBytes)})</span>
+                      </div>
+                      <div className="image-meta-line">
+                        Base64: {compressedImage.dataUrl.length} chars
+                      </div>
+                      <div className="image-meta-actions">
+                        <button
+                          id="btn-replace-image"
+                          type="button"
+                          className="inline-link-btn"
+                          onClick={() => imageFileInputRef.current?.click()}
+                        >
+                          <RefreshCw size={12} />
+                          <span>Replace</span>
+                        </button>
+                        <button
+                          id="btn-copy-image-base64"
+                          type="button"
+                          className="inline-link-btn"
+                          onClick={() => void handleCopyImageBase64()}
+                        >
+                          <Copy size={12} />
+                          <span>Copy Base64</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="preset-row" role="radiogroup" aria-label="Image QR fit preset">
+                    <button
+                      id="btn-preset-scannable"
+                      type="button"
+                      role="radio"
+                      aria-checked={imagePreset === 'scannable'}
+                      className={`preset-pill${imagePreset === 'scannable' ? ' is-active' : ''}`}
+                      onClick={() => handleChangeImagePreset('scannable')}
+                      disabled={isCompressingImage}
+                    >
+                      <span>Scannable</span>
+                      <small>Compact QR (~0.9 KB)</small>
+                    </button>
+                    <button
+                      id="btn-preset-detail"
+                      type="button"
+                      role="radio"
+                      aria-checked={imagePreset === 'detail'}
+                      className={`preset-pill${imagePreset === 'detail' ? ' is-active' : ''}`}
+                      onClick={() => handleChangeImagePreset('detail')}
+                      disabled={isCompressingImage}
+                    >
+                      <span>Max Detail</span>
+                      <small>Sharper, denser QR (~1.7 KB)</small>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {willEncrypt && compressedImage && (
+                <div className="field-group">
+                  <label htmlFor="input-image-caption" className="field-label">
+                    Encrypted Caption{' '}
+                    <span className="field-hint">(optional, hidden inside QR)</span>
+                  </label>
+                  <input
+                    id="input-image-caption"
+                    type="text"
+                    className="text-input"
+                    placeholder="e.g., Badge photo or key diagram"
+                    value={imageCaption}
+                    onChange={(e) => setImageCaption(e.target.value)}
+                    maxLength={80}
+                  />
+                </div>
+              )}
+            </div>
           )}
 
           {/* Optional Encryption Passphrase */}
@@ -661,8 +946,8 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             </div>
             <h3 className="qr-empty-title">Ready to Generate Your QR</h3>
             <p className="qr-empty-desc">
-              Enter your content to create a standard QR right away, or add a password to seal it
-              with AES-256-GCM encryption.
+              Enter text, a link, credentials, or an auto-fit image. Leave the password blank for
+              a standard QR, or set a key to lock with AES-256-GCM.
             </p>
           </div>
         ) : (
@@ -694,8 +979,8 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
                 <pre className="cipher-code">{output.payload}</pre>
                 <p className="plain-sight-note">
                   {output.isEncrypted
-                    ? 'Anyone scanning this QR with an ordinary phone camera sees only this authenticated ciphertext. Plaintext and content type stay unreadable without your key.'
-                    : 'No password was set — any standard phone camera or QR reader can read this plaintext directly. Enter a password above to lock it with AES-256-GCM.'}
+                    ? 'Anyone scanning this QR with an ordinary phone camera sees only this authenticated ciphertext. Plaintext, images, and content type stay unreadable without your key.'
+                    : 'No password was set — any standard phone camera or QR reader can read this payload directly. Enter a password above to lock it with AES-256-GCM.'}
                 </p>
               </div>
             )}
@@ -705,7 +990,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
                 {output.isEncrypted ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
                 <span>
                   {output.isEncrypted ? 'Encrypted' : 'Unencrypted'} · QR v{output.qrMeta.version}{' '}
-                  · {output.qrMeta.scannability}
+                  (EC {output.usedEcLevel}) · {output.qrMeta.scannability}
                 </span>
               </span>
               {output.encResult ? (
@@ -769,7 +1054,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
                 onClick={() => void handleCopyRawPayload()}
               >
                 <Copy size={13} />
-                <span>{output.isEncrypted ? 'Copy Ciphertext' : 'Copy QR Text'}</span>
+                <span>{output.isEncrypted ? 'Copy Ciphertext' : 'Copy QR Payload'}</span>
               </button>
 
               <button

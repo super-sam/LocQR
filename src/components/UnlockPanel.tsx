@@ -3,6 +3,7 @@ import {
   Camera,
   ClipboardPaste,
   Copy,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -24,7 +25,9 @@ import {
   getSafeHref,
   inspectLocQRPayload,
   isLocQRPayload,
+  isSafeImageDataUrl,
 } from '../lib/crypto'
+import { getExtensionForMime } from '../lib/image'
 import { decodeQrFromImageFile } from '../lib/qr'
 import { CameraScanner } from './CameraScanner'
 
@@ -224,8 +227,26 @@ export function UnlockPanel({
     }
   }
 
+  const handleDownloadDataUrlImage = (dataUrl: string, mime: string, nameHint?: string) => {
+    const ext = getExtensionForMime(mime)
+    const safeName = (nameHint?.trim() || 'locqr-image')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+    const a = document.createElement('a')
+    a.href = dataUrl
+    a.download = `${safeName || 'locqr-image'}.${ext}`
+    a.click()
+    onToast('Image downloaded')
+  }
+
   const inspection = scannedRaw ? inspectLocQRPayload(scannedRaw) : null
   const isEncryptedLocQR = Boolean(scannedRaw && isLocQRPayload(scannedRaw))
+  const isPlainImageQr = Boolean(scannedRaw && !isEncryptedLocQR && isSafeImageDataUrl(scannedRaw))
+
+  const plainImageMime = isPlainImageQr
+    ? (scannedRaw.match(/^data:(image\/[a-z]+);base64,/)?.[1] ?? 'image/webp')
+    : null
 
   return (
     <div className="workspace-grid">
@@ -446,37 +467,73 @@ export function UnlockPanel({
             <div className="detected-chip is-plain">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <ShieldAlert size={15} />
-                <span>Standard QR (Unencrypted)</span>
+                <span>
+                  {isPlainImageQr ? 'Standard Image QR (Unencrypted)' : 'Standard QR (Unencrypted)'}
+                </span>
               </span>
             </div>
 
-            <div className="secret-box">
-              <pre className="secret-text-pre">{scannedRaw}</pre>
-            </div>
+            {isPlainImageQr && plainImageMime ? (
+              <>
+                <div className="unlocked-image-frame">
+                  <img
+                    src={scannedRaw}
+                    alt="Decoded QR image"
+                    className="unlocked-image"
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    id="btn-download-plain-image"
+                    type="button"
+                    className="btn-primary btn-accent"
+                    style={{ width: 'auto', minHeight: 38 }}
+                    onClick={() => handleDownloadDataUrlImage(scannedRaw, plainImageMime)}
+                  >
+                    <Download size={15} />
+                    <span>Download Image</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void handleCopyText(scannedRaw, 'Base64 image')}
+                  >
+                    <Copy size={14} />
+                    <span>Copy Base64</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="secret-box">
+                  <pre className="secret-text-pre">{scannedRaw}</pre>
+                </div>
 
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => void handleCopyText(scannedRaw, 'QR text')}
-              >
-                <Copy size={14} />
-                <span>Copy Text</span>
-              </button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void handleCopyText(scannedRaw, 'QR text')}
+                  >
+                    <Copy size={14} />
+                    <span>Copy Text</span>
+                  </button>
 
-              {getSafeHref(scannedRaw) && (
-                <a
-                  href={getSafeHref(scannedRaw) ?? undefined}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-secondary"
-                  style={{ textDecoration: 'none' }}
-                >
-                  <ExternalLink size={14} />
-                  <span>Open Link</span>
-                </a>
-              )}
-            </div>
+                  {getSafeHref(scannedRaw) && (
+                    <a
+                      href={getSafeHref(scannedRaw) ?? undefined}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-secondary"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <ExternalLink size={14} />
+                      <span>Open Link</span>
+                    </a>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         ) : !unlockedSecret ? (
           <form
@@ -641,6 +698,55 @@ export function UnlockPanel({
                 </div>
               </>
             )}
+
+            {unlockedSecret.kind === 'image' && (() => {
+              const dataUrl = `data:${unlockedSecret.image.mimeType};base64,${unlockedSecret.image.base64}`
+              return (
+                <>
+                  <div className="unlocked-image-frame">
+                    <img
+                      src={dataUrl}
+                      alt={unlockedSecret.image.caption || 'Unlocked LocQR secret image'}
+                      className="unlocked-image"
+                    />
+                    {unlockedSecret.image.caption && (
+                      <div className="unlocked-image-caption">
+                        {unlockedSecret.image.caption}
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      id="btn-download-unlocked-image"
+                      type="button"
+                      className="btn-primary btn-accent"
+                      style={{ width: 'auto', minHeight: 38 }}
+                      onClick={() =>
+                        handleDownloadDataUrlImage(
+                          dataUrl,
+                          unlockedSecret.image.mimeType,
+                          unlockedSecret.image.caption,
+                        )
+                      }
+                    >
+                      <Download size={15} />
+                      <span>Download Image</span>
+                    </button>
+
+                    <button
+                      id="btn-copy-unlocked-image-b64"
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => void handleCopyText(dataUrl, 'Base64 image')}
+                    >
+                      <Copy size={15} />
+                      <span>Copy Base64</span>
+                    </button>
+                  </div>
+                </>
+              )
+            })()}
 
             {unlockedSecret.kind === 'credentials' && (
               <div className="secret-box">

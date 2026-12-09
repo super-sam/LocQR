@@ -10,7 +10,9 @@
  * Plaintext envelope inside AES-256-GCM:
  *   [1 byte flags][payload bytes]
  *   - bit 0 (0x01): payload is deflate-raw compressed
- *   - bit 1 (0x02): payload is structured JSON envelope (LocQRSecret)
+ *   - bit 1 (0x02): payload is structured JSON envelope (URL / Credentials)
+ *   - bit 2 (0x04): payload is binary image envelope:
+ *                   [1B mimeCode][1B captionByteLen][caption UTF-8][raw image bytes]
  */
 
 export const LOCQR_PREFIX = 'LOCQR1:'
@@ -21,8 +23,23 @@ const MIN_BINARY_LENGTH = SALT_BYTES + IV_BYTES + 17 // salt + iv + >=1B payload
 
 const FLAG_COMPRESSED = 0x01
 const FLAG_STRUCTURED = 0x02
+const FLAG_IMAGE = 0x04
 
-export type SecretKind = 'text' | 'url' | 'credentials'
+export type SecretKind = 'text' | 'url' | 'credentials' | 'image'
+
+export type ImageMimeType = 'image/webp' | 'image/jpeg' | 'image/png'
+
+const MIME_TO_CODE: Record<ImageMimeType, number> = {
+  'image/webp': 0,
+  'image/jpeg': 1,
+  'image/png': 2,
+}
+
+const CODE_TO_MIME: Record<number, ImageMimeType> = {
+  0: 'image/webp',
+  1: 'image/jpeg',
+  2: 'image/png',
+}
 
 export interface CredentialsData {
   service: string
@@ -31,10 +48,18 @@ export interface CredentialsData {
   notes?: string
 }
 
+export interface ImageSecretData {
+  mimeType: ImageMimeType
+  /** Standard base64 string (without the data:... prefix) */
+  base64: string
+  caption?: string
+}
+
 export type LocQRSecret =
   | { kind: 'text'; text: string }
   | { kind: 'url'; url: string; title?: string }
   | { kind: 'credentials'; credentials: CredentialsData }
+  | { kind: 'image'; image: ImageSecretData }
 
 export interface EncryptResult {
   payload: string
@@ -93,31 +118,39 @@ function assertWebCrypto(): SubtleCrypto {
   return globalThis.crypto.subtle
 }
 
-export function toBase64Url(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = ''
   const chunkSize = 0x8000
   for (let i = 0; i < bytes.length; i += chunkSize) {
     const chunk = bytes.subarray(i, i + chunkSize)
     binary += String.fromCharCode(...chunk)
   }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return btoa(binary)
 }
 
-export function fromBase64Url(input: string): Uint8Array {
-  const normalized = input.replace(/-/g, '+').replace(/_/g, '/')
-  const padLength = (4 - (normalized.length % 4)) % 4
-  const padded = normalized + '='.repeat(padLength)
+export function base64ToBytes(base64: string): Uint8Array {
   let binary: string
   try {
-    binary = atob(padded)
+    binary = atob(base64)
   } catch {
-    throw new LocQRCryptoError('INVALID_FORMAT', 'Malformed LocQR ciphertext encoding.')
+    throw new LocQRCryptoError('INVALID_FORMAT', 'Malformed base64 data.')
   }
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i)
   }
   return bytes
+}
+
+export function toBase64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+export function fromBase64Url(input: string): Uint8Array {
+  const normalized = input.replace(/-/g, '+').replace(/_/g, '/')
+  const padLength = (4 - (normalized.length % 4)) % 4
+  const padded = normalized + '='.repeat(padLength)
+  return base64ToBytes(padded)
 }
 
 async function tryDeflateRaw(data: Uint8Array): Promise<Uint8Array | null> {
@@ -222,6 +255,7 @@ export async function encryptSecret(
 
   let flags = 0
   let rawBytes: Uint8Array
+  let shouldAttemptCompression = true
   const encoder = new TextEncoder()
 
   if (secret.kind === 'text') {
@@ -237,7 +271,7 @@ export async function encryptSecret(
     const compact: { k: 'u'; u: string; t?: string } = { k: 'u', u: secret.url.trim() }
     if (secret.title?.trim()) compact.t = secret.title.trim()
     rawBytes = encoder.encode(JSON.stringify(compact))
-  } else {
+  } else if (secret.kind === 'credentials') {
     const { service, username, password, notes } = secret.credentials
     if (!service.trim() && !username.trim() && !password.trim()) {
       throw new LocQRCryptoError('EMPTY_CONTENT', 'Enter at least one credential field.')
@@ -251,9 +285,25 @@ export async function encryptSecret(
     }
     if (notes?.trim()) compact.n = notes.trim()
     rawBytes = encoder.encode(JSON.stringify(compact))
+  } else {
+    // Binary image envelope avoids double-Base64 inflation inside the QR code
+    const { mimeType, base64, caption } = secret.image
+    if (!base64) {
+      throw new LocQRCryptoError('EMPTY_CONTENT', 'Select an image to encrypt.')
+    }
+    flags |= FLAG_IMAGE
+    shouldAttemptCompression = false // WebP/JPEG/PNG bytes are already compressed
+    const imgBytes = base64ToBytes(base64)
+    const captionTrimmed = (caption ?? '').trim()
+    const captionBytes = encoder.encode(captionTrimmed).slice(0, 200)
+    rawBytes = new Uint8Array(2 + captionBytes.length + imgBytes.length)
+    rawBytes[0] = MIME_TO_CODE[mimeType] ?? 0
+    rawBytes[1] = captionBytes.length
+    rawBytes.set(captionBytes, 2)
+    rawBytes.set(imgBytes, 2 + captionBytes.length)
   }
 
-  const compressedBytes = await tryDeflateRaw(rawBytes)
+  const compressedBytes = shouldAttemptCompression ? await tryDeflateRaw(rawBytes) : null
   const bodyBytes = compressedBytes ?? rawBytes
   if (compressedBytes) {
     flags |= FLAG_COMPRESSED
@@ -357,6 +407,34 @@ export async function decryptPayload(
     }
   }
 
+  // Binary image envelope
+  if ((flags & FLAG_IMAGE) !== 0) {
+    if (body.length < 3) {
+      throw new LocQRCryptoError('INVALID_FORMAT', 'Corrupted image payload.')
+    }
+    const mimeType = CODE_TO_MIME[body[0]]
+    if (!mimeType) {
+      throw new LocQRCryptoError('INVALID_FORMAT', 'Unsupported image format.')
+    }
+    const captionLen = body[1]
+    if (2 + captionLen >= body.length) {
+      throw new LocQRCryptoError('INVALID_FORMAT', 'Corrupted image header.')
+    }
+    const caption =
+      captionLen > 0
+        ? new TextDecoder().decode(body.subarray(2, 2 + captionLen))
+        : undefined
+    const imgBytes = body.subarray(2 + captionLen)
+    return {
+      kind: 'image',
+      image: {
+        mimeType,
+        base64: bytesToBase64(imgBytes),
+        caption,
+      },
+    }
+  }
+
   const decodedText = new TextDecoder().decode(body)
 
   if ((flags & FLAG_STRUCTURED) === 0) {
@@ -413,4 +491,12 @@ export function getSafeHref(rawUrl: string): string | null {
   } catch {
     return null
   }
+}
+
+/**
+ * Strictly validates raster image Data URLs (blocks SVG/HTML to prevent XSS).
+ */
+export function isSafeImageDataUrl(raw: string): boolean {
+  const trimmed = raw.trim()
+  return /^data:image\/(webp|jpeg|png|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)
 }
