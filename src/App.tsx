@@ -1,4 +1,4 @@
-import { AlertTriangle, Lock, ScanLine } from 'lucide-react'
+import { AlertTriangle, QrCode, ScanLine } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Header } from './components/Header'
 import { HowItWorks } from './components/HowItWorks'
@@ -60,7 +60,7 @@ export function App() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null)
-    }, 2800)
+    }, 2600)
   }, [])
 
   useEffect(() => {
@@ -98,7 +98,7 @@ export function App() {
       const outcome = await triggerNativeInstall()
       if (outcome === 'accepted') {
         setShowShortcutGuide(false)
-        showToast('LocQR shortcut added to your Home Screen')
+        showToast('LocQR shortcut added')
       }
       return
     }
@@ -142,83 +142,79 @@ export function App() {
         onShortcutAction={() => void handleShortcutInstall()}
       />
 
-      <main className="main-content">
+      <main className="md-main">
         <div className="container">
-          <div className="workspace-hero">
-            <div className="hero-copy">
-              <h1 className="hero-title">Hide sensitive data in plain sight.</h1>
-              <p className="hero-subtitle">
-                Create standard or AES-256-GCM encrypted QR codes locally. Locked codes appear
-                only as unreadable ciphertext to regular scanners.
+          <div className="md-focused-column">
+            <header className="md-hero">
+              <h1 className="md-hero-title">Hide sensitive data in plain sight.</h1>
+              <p className="md-hero-sub">
+                Encrypted or standard QR codes — 100% offline in your browser.
               </p>
-            </div>
+            </header>
 
-            <div className="mode-switch" role="tablist" aria-label="LocQR workspace mode">
+            <div className="md-segmented" role="tablist" aria-label="Workspace mode">
               <button
                 id="tab-mode-lock"
                 type="button"
                 role="tab"
                 aria-selected={mode === 'lock'}
-                className="mode-tab"
+                className="md-seg-btn"
                 onClick={() => handleSwitchMode('lock')}
               >
-                <Lock size={16} />
-                <span>Create / Lock</span>
+                <QrCode size={17} />
+                <span>Create</span>
               </button>
               <button
                 id="tab-mode-unlock"
                 type="button"
                 role="tab"
                 aria-selected={mode === 'unlock'}
-                className="mode-tab"
+                className="md-seg-btn"
                 onClick={() => handleSwitchMode('unlock')}
               >
-                <ScanLine size={16} />
-                <span>Scan &amp; Unlock</span>
+                <ScanLine size={17} />
+                <span>Scan</span>
               </button>
             </div>
-          </div>
 
-          {!cryptoAvailable && (
-            <div className="banner-warning" role="alert">
-              <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 1 }} />
-              <span>
-                <strong>Secure Context Required:</strong> Web Crypto API is disabled on insecure
-                HTTP origins. Open LocQR over <code>https://</code> (such as GitHub Pages) or{' '}
-                <code>localhost</code> to encrypt and decrypt locally.
-              </span>
-            </div>
-          )}
-
-          <div ref={workspaceRef}>
-            {mode === 'lock' ? (
-              <LockPanel onToast={showToast} onTestUnlock={handleTestUnlock} />
-            ) : (
-              <UnlockPanel
-                key={unlockSessionKey}
-                initialPayload={pendingUnlockPayload}
-                autoStartCameraTrigger={autoStartCameraTrigger}
-                onScannerActiveChange={setIsScannerActive}
-                onToast={showToast}
-              />
+            {!cryptoAvailable && (
+              <div className="md-error-box" style={{ marginBottom: 16 }} role="alert">
+                <AlertTriangle size={17} style={{ flexShrink: 0 }} />
+                <span>
+                  Open over <code>https://</code> or <code>localhost</code> to enable local
+                  encryption.
+                </span>
+              </div>
             )}
+
+            <div ref={workspaceRef}>
+              {mode === 'lock' ? (
+                <LockPanel onToast={showToast} onTestUnlock={handleTestUnlock} />
+              ) : (
+                <UnlockPanel
+                  key={unlockSessionKey}
+                  initialPayload={pendingUnlockPayload}
+                  autoStartCameraTrigger={autoStartCameraTrigger}
+                  onScannerActiveChange={setIsScannerActive}
+                  onToast={showToast}
+                />
+              )}
+            </div>
           </div>
 
           <HowItWorks />
         </div>
       </main>
 
-      <footer className="site-footer">
-        <div className="container footer-inner">
-          <span>
-            LocQR · Zero-knowledge PWA · Keys &amp; secrets never leave your device.
-          </span>
+      <footer className="md-footer">
+        <div className="container md-footer-inner">
+          <span>LocQR · Zero-knowledge PWA</span>
           <a
             href="https://github.com/super-sam/LocQR"
             target="_blank"
             rel="noopener noreferrer"
           >
-            GitHub Repository
+            GitHub
           </a>
         </div>
       </footer>
@@ -227,7 +223,7 @@ export function App() {
         <button
           id="btn-mobile-quick-scan"
           type="button"
-          className="mobile-scan-fab"
+          className="md-fab"
           onClick={handleMobileQuickScan}
           aria-label="Quick scan QR code"
         >

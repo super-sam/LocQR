@@ -54,9 +54,7 @@ export function CameraScanner({
       setError(null)
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        setError(
-          'Live camera access is unavailable in this browser or context. Use Upload Image or Paste Ciphertext instead.',
-        )
+        setError('Camera unavailable here. Switch to Image or Paste instead.')
         return
       }
 
@@ -81,7 +79,6 @@ export function CameraScanner({
         video.setAttribute('playsinline', 'true')
         await video.play()
 
-        // Check if torch capability is supported
         const [videoTrack] = stream.getVideoTracks()
         if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
           const caps = videoTrack.getCapabilities() as MediaTrackCapabilities & {
@@ -141,11 +138,11 @@ export function CameraScanner({
         stopCamera()
         const domErr = err as DOMException | undefined
         if (domErr?.name === 'NotAllowedError') {
-          setError('Camera permission was denied. Allow camera access or upload a QR image.')
+          setError('Camera permission denied. Allow access or use Image upload.')
         } else if (domErr?.name === 'NotFoundError') {
-          setError('No camera was detected on this device. Upload a QR image instead.')
+          setError('No camera detected. Use Image upload instead.')
         } else {
-          setError('Could not start camera stream. Try switching camera or uploading a QR image.')
+          setError('Could not start camera. Try Image upload instead.')
         }
       }
     },
@@ -156,7 +153,6 @@ export function CameraScanner({
     return () => stopCamera()
   }, [stopCamera])
 
-  // Auto-launch camera when triggered from the mobile bottom-right quick-scan shortcut
   useEffect(() => {
     if (autoStartTrigger > 0 && autoStartTrigger !== lastTriggerRef.current) {
       lastTriggerRef.current = autoStartTrigger
@@ -170,9 +166,7 @@ export function CameraScanner({
   const handleFlipCamera = () => {
     const next: FacingMode = facingMode === 'environment' ? 'user' : 'environment'
     setFacingMode(next)
-    if (isActive) {
-      void startCamera(next)
-    }
+    if (isActive) void startCamera(next)
   }
 
   const handleToggleTorch = async () => {
@@ -190,11 +184,11 @@ export function CameraScanner({
   }
 
   return (
-    <div>
-      <div className="scanner-viewport">
+    <div className="md-stack-sm">
+      <div className="md-scanner-box">
         <video
           ref={videoRef}
-          className="scanner-video"
+          className="md-scanner-video"
           muted
           playsInline
           style={{ display: isActive ? 'block' : 'none' }}
@@ -234,7 +228,7 @@ export function CameraScanner({
                     aria-pressed={torchOn}
                   >
                     <Flashlight size={14} />
-                    <span>{torchOn ? 'Light On' : 'Light'}</span>
+                    <span>{torchOn ? 'On' : 'Flash'}</span>
                   </button>
                 )}
 
@@ -251,28 +245,27 @@ export function CameraScanner({
             </div>
           </>
         ) : (
-          <div className="scanner-placeholder">
-            <Camera size={32} strokeWidth={1.7} />
-            <p>
-              Point your camera at any LocQR or standard QR code. Video frames stay strictly in
-              browser memory.
-            </p>
+          <div className="md-scanner-idle">
+            <div className="md-scanner-icon-circle">
+              <Camera size={24} />
+            </div>
+            <p>Scan any encrypted or standard QR code</p>
             <button
               id="btn-start-camera"
               type="button"
-              className="btn-primary btn-accent"
-              style={{ width: 'auto', paddingInline: 22 }}
+              className="md-filled-btn"
+              style={{ width: 'auto', paddingInline: 24 }}
               onClick={() => void startCamera(facingMode)}
             >
-              <Camera size={16} />
-              <span>Start Camera Scanner</span>
+              <Camera size={17} />
+              <span>Open Camera</span>
             </button>
           </div>
         )}
       </div>
 
       {error && (
-        <div className="form-error" style={{ marginTop: 12 }} role="alert">
+        <div className="md-error-box" role="alert">
           <span>{error}</span>
         </div>
       )}

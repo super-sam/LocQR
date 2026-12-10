@@ -1,8 +1,8 @@
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
-  ChevronDown,
-  ChevronUp,
+  Check,
   Copy,
   Dices,
   Download,
@@ -14,12 +14,11 @@ import {
   KeyRound,
   Link2,
   Lock,
-  LockOpen,
   Printer,
   QrCode,
   RefreshCw,
-  ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { type DragEvent, type FormEvent, useMemo, useRef, useState } from 'react'
 import {
@@ -56,30 +55,18 @@ interface GeneratedOutput {
   usedEcLevel: ErrorCorrectionLevel
 }
 
-const EC_OPTIONS: { level: ErrorCorrectionLevel; pct: string; hint: string }[] = [
-  { level: 'L', pct: '7%', hint: 'Compact matrix' },
-  { level: 'M', pct: '15%', hint: 'Balanced default' },
-  { level: 'Q', pct: '25%', hint: 'Print & stickers' },
-  { level: 'H', pct: '30%', hint: 'Max damage recovery' },
-]
-
+const EC_LEVELS: ErrorCorrectionLevel[] = ['L', 'M', 'Q', 'H']
 const EC_FALLBACK_ORDER: ErrorCorrectionLevel[] = ['H', 'Q', 'M', 'L']
 
 export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   const [kind, setKind] = useState<SecretKind>('text')
 
-  // Text state
+  // Text / URL / Credentials state
   const [secretText, setSecretText] = useState('')
-
-  // URL state
   const [secretUrl, setSecretUrl] = useState('')
-  const [urlTitle, setUrlTitle] = useState('')
-
-  // Credentials state
   const [credService, setCredService] = useState('')
   const [credUsername, setCredUsername] = useState('')
   const [credPassword, setCredPassword] = useState('')
-  const [credNotes, setCredNotes] = useState('')
   const [showCredPassword, setShowCredPassword] = useState(false)
 
   // Image state
@@ -91,14 +78,14 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   const [isDraggingImage, setIsDraggingImage] = useState(false)
   const imageFileInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Key & QR Options (Key is optional — empty creates a standard unencrypted QR)
+  // Optional password & advanced card options
   const [passphrase, setPassphrase] = useState('')
   const [showKey, setShowKey] = useState(false)
   const [showOptions, setShowOptions] = useState(false)
   const [ecLevel, setEcLevel] = useState<ErrorCorrectionLevel>('M')
   const [publicLabel, setPublicLabel] = useState('')
 
-  // Generated output state
+  // Result state
   const [isGenerating, setIsGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [output, setOutput] = useState<GeneratedOutput | null>(null)
@@ -133,9 +120,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     e.preventDefault()
     setIsDraggingImage(false)
     const file = e.dataTransfer.files?.[0]
-    if (file) {
-      handleSelectImageFile(file)
-    }
+    if (file) handleSelectImageFile(file)
   }
 
   const handleChangeImagePreset = (nextPreset: ImageFitPreset) => {
@@ -146,12 +131,8 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   }
 
   const buildSecretObject = (imageOverride?: CompressedImageResult | null): LocQRSecret => {
-    if (kind === 'text') {
-      return { kind: 'text', text: secretText }
-    }
-    if (kind === 'url') {
-      return { kind: 'url', url: secretUrl, title: urlTitle || undefined }
-    }
+    if (kind === 'text') return { kind: 'text', text: secretText }
+    if (kind === 'url') return { kind: 'url', url: secretUrl }
     if (kind === 'image') {
       const img = imageOverride ?? compressedImage
       return {
@@ -169,7 +150,6 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
         service: credService,
         username: credUsername,
         password: credPassword,
-        notes: credNotes || undefined,
       },
     }
   }
@@ -209,7 +189,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
         lastError = err
       }
     }
-    throw lastError instanceof Error ? lastError : new Error('Payload exceeds max QR capacity.')
+    throw lastError instanceof Error ? lastError : new Error('Payload exceeds QR capacity.')
   }
 
   const handleGenerate = async (e: FormEvent) => {
@@ -218,12 +198,9 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     setIsGenerating(true)
 
     try {
-      // Ensure image fits the exact encrypted vs unencrypted budget if user toggled password after uploading
       let readyImage = compressedImage
       if (kind === 'image' && sourceImageFile && compressedImage) {
-        const budgetMismatch =
-          !willEncrypt && compressedImage.dataUrl.length > 2300
-        if (budgetMismatch) {
+        if (!willEncrypt && compressedImage.dataUrl.length > 2300) {
           readyImage = await compressImageForQr(sourceImageFile, imagePreset, false)
           setCompressedImage(readyImage)
         }
@@ -233,9 +210,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
       if (willEncrypt) {
         const encResult = await encryptSecret(secret, passphrase)
         const { qrMeta, usedEcLevel } = await renderWithEcFallback(encResult.payload, ecLevel)
-        if (usedEcLevel !== ecLevel) {
-          setEcLevel(usedEcLevel)
-        }
+        if (usedEcLevel !== ecLevel) setEcLevel(usedEcLevel)
         setOutput({
           payload: encResult.payload,
           isEncrypted: true,
@@ -244,21 +219,15 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
           usedEcLevel,
         })
         setPreviewMode('qr')
-        onToast(
-          usedEcLevel !== ecLevel
-            ? `Encrypted QR locked (auto-adjusted EC to ${usedEcLevel} to fit image)`
-            : 'Encrypted QR locked with AES-256-GCM',
-        )
+        onToast('Encrypted QR created')
       } else {
         const plainPayload = formatPlaintextPayload(secret)
         if (!plainPayload.trim()) {
-          setError('Enter content before generating a QR code.')
+          setError('Enter content before creating a QR code.')
           return
         }
         const { qrMeta, usedEcLevel } = await renderWithEcFallback(plainPayload, ecLevel)
-        if (usedEcLevel !== ecLevel) {
-          setEcLevel(usedEcLevel)
-        }
+        if (usedEcLevel !== ecLevel) setEcLevel(usedEcLevel)
         setOutput({
           payload: plainPayload,
           isEncrypted: false,
@@ -267,16 +236,15 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
           usedEcLevel,
         })
         setPreviewMode('qr')
-        onToast('Standard QR generated (no password)')
+        onToast('Standard QR created')
       }
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Failed to encode payload into QR matrix.'
+      const msg = err instanceof Error ? err.message : 'Could not encode QR.'
       if (msg.toLowerCase().includes('amount of data is too big')) {
         setError(
           kind === 'image'
-            ? 'Image is slightly too large for a single QR code. Switch to "Scannable" preset or pick a simpler image.'
-            : 'Payload exceeds QR capacity at this error-correction level. Shorten the content or lower Error Correction to L.',
+            ? 'Image is slightly too large. Try the Scannable preset or a simpler image.'
+            : 'Content is too long for a single QR code.',
         )
       } else {
         setError(msg)
@@ -290,16 +258,16 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     const generated = generatePassphrase()
     setPassphrase(generated)
     setShowKey(true)
-    onToast('Generated strong passphrase — copy or save it safely')
+    onToast('Strong password generated')
   }
 
   const handleCopyKey = async () => {
     if (!passphrase) return
     try {
       await navigator.clipboard.writeText(passphrase)
-      onToast('Encryption key copied to clipboard')
+      onToast('Password copied')
     } catch {
-      onToast('Copy failed — select and copy manually')
+      onToast('Copy failed')
     }
   }
 
@@ -307,7 +275,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     if (!compressedImage) return
     try {
       await navigator.clipboard.writeText(compressedImage.dataUrl)
-      onToast('Compressed image Base64 Data URL copied')
+      onToast('Base64 image copied')
     } catch {
       onToast('Copy failed')
     }
@@ -324,9 +292,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
       )
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
-      const safeName = (
-        publicLabel.trim() || (output.isEncrypted ? 'locqr-vault' : 'locqr-standard')
-      )
+      const safeName = (publicLabel.trim() || 'locqr')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '')
@@ -334,9 +300,9 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
       a.download = `${safeName || 'locqr'}.png`
       a.click()
       URL.revokeObjectURL(url)
-      onToast('Saved printable PNG card')
+      onToast('PNG saved')
     } catch {
-      onToast('Could not generate PNG card')
+      onToast('Could not save PNG')
     }
   }
 
@@ -345,9 +311,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     const blob = new Blob([output.qrMeta.svgString], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    const safeName = (
-      publicLabel.trim() || (output.isEncrypted ? 'locqr-vault' : 'locqr-standard')
-    )
+    const safeName = (publicLabel.trim() || 'locqr')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
@@ -355,14 +319,14 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     a.download = `${safeName || 'locqr'}.svg`
     a.click()
     URL.revokeObjectURL(url)
-    onToast('Saved vector SVG QR code')
+    onToast('SVG saved')
   }
 
   const handleCopyQrImage = async () => {
     if (!output) return
     try {
       if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
-        onToast('Image clipboard copy is not supported in this browser — use Download PNG')
+        onToast('Use PNG download in this browser')
         return
       }
       const blob = await buildPrintableCardBlob(
@@ -372,9 +336,9 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
         output.isEncrypted,
       )
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-      onToast('QR card image copied to clipboard')
+      onToast('QR image copied')
     } catch {
-      onToast('Could not copy image — try Download PNG')
+      onToast('Could not copy image')
     }
   }
 
@@ -382,694 +346,569 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     if (!output) return
     try {
       await navigator.clipboard.writeText(output.payload)
-      onToast(output.isEncrypted ? 'Ciphertext string copied' : 'QR payload copied')
+      onToast(output.isEncrypted ? 'Ciphertext copied' : 'QR text copied')
     } catch {
       onToast('Copy failed')
     }
   }
 
-  const handleReRenderEc = async (nextLevel: ErrorCorrectionLevel) => {
-    setEcLevel(nextLevel)
-    if (output) {
-      try {
-        const qrMeta = await renderQrCode(output.payload, nextLevel)
-        setOutput({ ...output, qrMeta, usedEcLevel: nextLevel })
-        setError(null)
-      } catch {
-        setError(`Payload is too large for Error Correction ${nextLevel}. Try a lower level.`)
-      }
-    }
+  const handleStartNew = () => {
+    setOutput(null)
+    setSecretText('')
+    setSecretUrl('')
+    setCredService('')
+    setCredUsername('')
+    setCredPassword('')
+    setSourceImageFile(null)
+    setCompressedImage(null)
+    setImageCaption('')
+    setPassphrase('')
+    setPublicLabel('')
+    setError(null)
   }
 
+  // Focused Result View (replaces compose form cleanly — zero empty dead boxes)
+  if (output) {
+    return (
+      <section className="md-card md-result-card" aria-label="Generated QR Code">
+        <div className="md-card-top">
+          <button
+            id="btn-edit-qr"
+            type="button"
+            className="md-text-btn"
+            onClick={() => setOutput(null)}
+          >
+            <ArrowLeft size={16} />
+            <span>Edit</span>
+          </button>
+
+          <span className={`md-status-chip${output.isEncrypted ? ' is-locked' : ' is-plain'}`}>
+            {output.isEncrypted ? <ShieldCheck size={14} /> : <QrCode size={14} />}
+            <span>{output.isEncrypted ? 'AES-256-GCM' : 'Standard QR'}</span>
+          </span>
+
+          <button
+            id="btn-new-qr"
+            type="button"
+            className="md-text-btn"
+            onClick={handleStartNew}
+          >
+            New
+          </button>
+        </div>
+
+        {previewMode === 'qr' ? (
+          <div className="md-qr-frame">
+            <img
+              src={output.qrMeta.dataUrl}
+              alt={output.isEncrypted ? 'Encrypted LocQR code' : 'Standard QR code'}
+              className="md-qr-img"
+            />
+            {publicLabel.trim() && (
+              <div className="md-qr-label">{publicLabel.trim()}</div>
+            )}
+            <div className="md-qr-stamp">
+              {output.isEncrypted ? 'LOCQR · ENCRYPTED' : 'LOCQR · STANDARD QR'}
+            </div>
+          </div>
+        ) : (
+          <div className="md-raw-box">
+            <div className="md-raw-head">
+              <span>What standard cameras see</span>
+              <span>{output.payload.length} chars</span>
+            </div>
+            <pre className="md-mono-block">{output.payload}</pre>
+          </div>
+        )}
+
+        <div className="md-action-bar">
+          <button
+            id="btn-download-png"
+            type="button"
+            className="md-tonal-btn"
+            onClick={() => void handleDownloadPng()}
+          >
+            <Download size={16} />
+            <span>PNG</span>
+          </button>
+          <button
+            id="btn-download-svg"
+            type="button"
+            className="md-tonal-btn"
+            onClick={handleDownloadSvg}
+          >
+            <Download size={16} />
+            <span>SVG</span>
+          </button>
+          <button
+            id="btn-copy-image"
+            type="button"
+            className="md-tonal-btn"
+            onClick={() => void handleCopyQrImage()}
+          >
+            <Copy size={16} />
+            <span>Copy</span>
+          </button>
+          <button
+            id="btn-print-card"
+            type="button"
+            className="md-tonal-btn"
+            onClick={() => window.print()}
+          >
+            <Printer size={16} />
+            <span>Print</span>
+          </button>
+        </div>
+
+        <div className="md-result-footer">
+          <button
+            id="btn-view-plain-sight"
+            type="button"
+            className="md-text-btn"
+            onClick={() =>
+              setPreviewMode((m) => (m === 'qr' ? 'plain-sight' : 'qr'))
+            }
+          >
+            <Eye size={15} />
+            <span>{previewMode === 'qr' ? 'Inspect raw' : 'Show QR'}</span>
+          </button>
+
+          <button
+            id="btn-copy-cipher"
+            type="button"
+            className="md-text-btn"
+            onClick={() => void handleCopyRawPayload()}
+          >
+            <Copy size={15} />
+            <span>{output.isEncrypted ? 'Copy cipher' : 'Copy text'}</span>
+          </button>
+
+          <button
+            id="btn-test-unlock"
+            type="button"
+            className="md-text-btn md-text-btn-primary"
+            onClick={() => onTestUnlock(output.payload)}
+          >
+            <span>Test scan</span>
+            <ArrowRight size={15} />
+          </button>
+        </div>
+      </section>
+    )
+  }
+
+  // Focused Compose View
   return (
-    <div className="workspace-grid">
-      {/* Left Column: Content & Optional Key Composer */}
-      <form className="surface-card lock-form-card" onSubmit={handleGenerate} noValidate>
-        <div className="card-header">
-          <h2 className="card-title">
-            {willEncrypt ? <Lock size={17} /> : <QrCode size={17} />}
-            <span>{willEncrypt ? 'Lock Secret Payload' : 'Create QR Code'}</span>
-          </h2>
-          <span className="card-caption">{willEncrypt ? 'AES-256-GCM' : 'Standard QR'}</span>
-        </div>
+    <form className="md-card lock-form-card" onSubmit={handleGenerate} noValidate>
+      {/* Material 3 Filter Chips */}
+      <div className="md-chip-row" role="tablist" aria-label="Content type">
+        <button
+          id="tab-kind-text"
+          type="button"
+          role="tab"
+          aria-selected={kind === 'text'}
+          className={`md-chip${kind === 'text' ? ' is-selected' : ''}`}
+          onClick={() => setKind('text')}
+        >
+          {kind === 'text' ? <Check size={14} /> : <FileText size={14} />}
+          <span>Text</span>
+        </button>
 
-        <div className="sub-tabs has-four" role="tablist" aria-label="Content type">
-          <button
-            id="tab-kind-text"
-            type="button"
-            role="tab"
-            aria-selected={kind === 'text'}
-            className={`sub-tab${kind === 'text' ? ' is-active' : ''}`}
-            onClick={() => setKind('text')}
-          >
-            <FileText size={14} />
-            <span>
-              Note<span className="hide-xs"> / Text</span>
-            </span>
-          </button>
-          <button
-            id="tab-kind-url"
-            type="button"
-            role="tab"
-            aria-selected={kind === 'url'}
-            className={`sub-tab${kind === 'url' ? ' is-active' : ''}`}
-            onClick={() => setKind('url')}
-          >
-            <Link2 size={14} />
-            <span>
-              URL<span className="hide-xs"> / Link</span>
-            </span>
-          </button>
-          <button
-            id="tab-kind-creds"
-            type="button"
-            role="tab"
-            aria-selected={kind === 'credentials'}
-            className={`sub-tab${kind === 'credentials' ? ' is-active' : ''}`}
-            onClick={() => setKind('credentials')}
-          >
-            <KeyRound size={14} />
-            <span>
-              <span className="hide-xs">Credentials</span>
-              <span className="show-xs">Logins</span>
-            </span>
-          </button>
-          <button
-            id="tab-kind-image"
-            type="button"
-            role="tab"
-            aria-selected={kind === 'image'}
-            className={`sub-tab${kind === 'image' ? ' is-active' : ''}`}
-            onClick={() => setKind('image')}
-          >
-            <ImageIcon size={14} />
-            <span>Image</span>
-          </button>
-        </div>
+        <button
+          id="tab-kind-url"
+          type="button"
+          role="tab"
+          aria-selected={kind === 'url'}
+          className={`md-chip${kind === 'url' ? ' is-selected' : ''}`}
+          onClick={() => setKind('url')}
+        >
+          {kind === 'url' ? <Check size={14} /> : <Link2 size={14} />}
+          <span>Link</span>
+        </button>
 
-        <div className="field-stack">
-          {kind === 'text' && (
-            <div className="field-group">
-              <div className="field-label-row">
-                <label htmlFor="input-secret-text" className="field-label">
-                  Text or Note
-                </label>
-                <span className="field-hint">{secretText.length} chars</span>
-              </div>
-              <textarea
-                id="input-secret-text"
-                className="text-area"
-                placeholder="Enter text, recovery codes, safe combinations, Wi-Fi password, or notes..."
-                value={secretText}
-                onChange={(e) => setSecretText(e.target.value)}
-                rows={4}
+        <button
+          id="tab-kind-creds"
+          type="button"
+          role="tab"
+          aria-selected={kind === 'credentials'}
+          className={`md-chip${kind === 'credentials' ? ' is-selected' : ''}`}
+          onClick={() => setKind('credentials')}
+        >
+          {kind === 'credentials' ? <Check size={14} /> : <KeyRound size={14} />}
+          <span>Login</span>
+        </button>
+
+        <button
+          id="tab-kind-image"
+          type="button"
+          role="tab"
+          aria-selected={kind === 'image'}
+          className={`md-chip${kind === 'image' ? ' is-selected' : ''}`}
+          onClick={() => setKind('image')}
+        >
+          {kind === 'image' ? <Check size={14} /> : <ImageIcon size={14} />}
+          <span>Image</span>
+        </button>
+      </div>
+
+      <div className="md-stack">
+        {kind === 'text' && (
+          <div className="md-field">
+            <label htmlFor="input-secret-text" className="md-label">
+              Message or note
+            </label>
+            <textarea
+              id="input-secret-text"
+              className="md-textarea"
+              placeholder="Write a secret note, Wi-Fi password, or any text…"
+              value={secretText}
+              onChange={(e) => setSecretText(e.target.value)}
+              rows={3}
+            />
+          </div>
+        )}
+
+        {kind === 'url' && (
+          <div className="md-field">
+            <label htmlFor="input-secret-url" className="md-label">
+              Website link
+            </label>
+            <input
+              id="input-secret-url"
+              type="url"
+              className="md-input mono"
+              placeholder="https://example.com"
+              value={secretUrl}
+              onChange={(e) => setSecretUrl(e.target.value)}
+              autoComplete="off"
+            />
+          </div>
+        )}
+
+        {kind === 'credentials' && (
+          <div className="md-stack-sm">
+            <div className="md-field">
+              <label htmlFor="input-cred-service" className="md-label">
+                Service or Wi-Fi name
+              </label>
+              <input
+                id="input-cred-service"
+                type="text"
+                className="md-input"
+                placeholder="Home Wi-Fi, Server Admin…"
+                value={credService}
+                onChange={(e) => setCredService(e.target.value)}
+                autoComplete="off"
               />
             </div>
-          )}
 
-          {kind === 'url' && (
-            <>
-              <div className="field-group">
-                <label htmlFor="input-secret-url" className="field-label">
-                  URL / Link
+            <div className="md-two-col">
+              <div className="md-field">
+                <label htmlFor="input-cred-username" className="md-label">
+                  Username
                 </label>
                 <input
-                  id="input-secret-url"
-                  type="url"
-                  className="text-input mono"
-                  placeholder="https://example.com/resource"
-                  value={secretUrl}
-                  onChange={(e) => setSecretUrl(e.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-              {willEncrypt && (
-                <div className="field-group">
-                  <label htmlFor="input-url-title" className="field-label">
-                    Encrypted Title{' '}
-                    <span className="field-hint">(optional, hidden inside QR)</span>
-                  </label>
-                  <input
-                    id="input-url-title"
-                    type="text"
-                    className="text-input"
-                    placeholder="e.g., Family Emergency Document"
-                    value={urlTitle}
-                    onChange={(e) => setUrlTitle(e.target.value)}
-                  />
-                </div>
-              )}
-            </>
-          )}
-
-          {kind === 'credentials' && (
-            <>
-              <div className="field-group">
-                <label htmlFor="input-cred-service" className="field-label">
-                  Service / Label
-                </label>
-                <input
-                  id="input-cred-service"
+                  id="input-cred-username"
                   type="text"
-                  className="text-input"
-                  placeholder="e.g., Home NAS Admin or Office Wi-Fi"
-                  value={credService}
-                  onChange={(e) => setCredService(e.target.value)}
+                  className="md-input mono"
+                  placeholder="admin"
+                  value={credUsername}
+                  onChange={(e) => setCredUsername(e.target.value)}
                   autoComplete="off"
                 />
               </div>
 
-              <div className="field-row">
-                <div className="field-group">
-                  <label htmlFor="input-cred-username" className="field-label">
-                    Username / SSID
-                  </label>
+              <div className="md-field">
+                <label htmlFor="input-cred-password" className="md-label">
+                  Password
+                </label>
+                <div className="md-input-wrap">
                   <input
-                    id="input-cred-username"
-                    type="text"
-                    className="text-input mono"
-                    placeholder="admin"
-                    value={credUsername}
-                    onChange={(e) => setCredUsername(e.target.value)}
-                    autoComplete="off"
+                    id="input-cred-password"
+                    type={showCredPassword ? 'text' : 'password'}
+                    className="md-input mono has-one-icon"
+                    placeholder="••••••••"
+                    value={credPassword}
+                    onChange={(e) => setCredPassword(e.target.value)}
+                    autoComplete="new-password"
                   />
-                </div>
-
-                <div className="field-group">
-                  <label htmlFor="input-cred-password" className="field-label">
-                    Password / Secret
-                  </label>
-                  <div className="input-with-actions">
-                    <input
-                      id="input-cred-password"
-                      type={showCredPassword ? 'text' : 'password'}
-                      className="text-input mono"
-                      placeholder="••••••••••••"
-                      value={credPassword}
-                      onChange={(e) => setCredPassword(e.target.value)}
-                      autoComplete="new-password"
-                      style={{ paddingRight: 42 }}
-                    />
-                    <div className="input-trailing">
-                      <button
-                        type="button"
-                        className="inline-icon-btn"
-                        onClick={() => setShowCredPassword((v) => !v)}
-                        aria-label={
-                          showCredPassword ? 'Hide credential password' : 'Show credential password'
-                        }
-                      >
-                        {showCredPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                      </button>
-                    </div>
+                  <div className="md-input-end">
+                    <button
+                      type="button"
+                      className="md-icon-btn md-icon-btn-sm"
+                      onClick={() => setShowCredPassword((v) => !v)}
+                      aria-label={showCredPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showCredPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
 
-              <div className="field-group">
-                <label htmlFor="input-cred-notes" className="field-label">
-                  Notes <span className="field-hint">(optional)</span>
-                </label>
-                <input
-                  id="input-cred-notes"
-                  type="text"
-                  className="text-input"
-                  placeholder="2FA backup hint, PIN, or IP address"
-                  value={credNotes}
-                  onChange={(e) => setCredNotes(e.target.value)}
-                />
-              </div>
-            </>
-          )}
+        {kind === 'image' && (
+          <div className="md-stack-sm">
+            <input
+              ref={imageFileInputRef}
+              id="input-secret-image-file"
+              type="file"
+              accept="image/*"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) handleSelectImageFile(file)
+                e.target.value = ''
+              }}
+            />
 
-          {kind === 'image' && (
-            <div className="field-stack">
-              <input
-                ref={imageFileInputRef}
-                id="input-secret-image-file"
-                type="file"
-                accept="image/*"
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) handleSelectImageFile(file)
-                  e.target.value = ''
-                }}
-              />
-
-              {!compressedImage ? (
-                <div
-                  role="button"
-                  tabIndex={0}
-                  className={`dropzone image-upload-zone${isDraggingImage ? ' is-dragging' : ''}`}
-                  onClick={() => imageFileInputRef.current?.click()}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      imageFileInputRef.current?.click()
-                    }
-                  }}
-                  onDragOver={(e) => {
+            {!compressedImage ? (
+              <div
+                role="button"
+                tabIndex={0}
+                className={`md-dropzone${isDraggingImage ? ' is-dragging' : ''}`}
+                onClick={() => imageFileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault()
-                    setIsDraggingImage(true)
-                  }}
-                  onDragLeave={() => setIsDraggingImage(false)}
-                  onDrop={handleImageDrop}
-                >
-                  <ImageUp size={26} strokeWidth={1.7} />
-                  <span className="dropzone-title">
-                    {isCompressingImage
-                      ? 'Auto-fitting image for QR capacity…'
-                      : 'Drop an image or tap to choose'}
-                  </span>
-                  <span className="dropzone-sub">
-                    Auto-compressed locally to fit inside a single QR (best for icons, signatures,
-                    or compact thumbnails)
-                  </span>
-                </div>
-              ) : (
-                <div className="image-preview-card">
-                  <div className="image-preview-top">
-                    <div className="image-thumb-wrap">
-                      <img
-                        src={compressedImage.dataUrl}
-                        alt="Compressed QR image preview"
-                        className="image-thumb"
-                      />
-                    </div>
-                    <div className="image-meta-stack">
-                      <div className="image-meta-title">
-                        Auto-Fit Preview ({compressedImage.width}×{compressedImage.height} px)
-                      </div>
-                      <div className="image-meta-line">
-                        {compressedImage.mimeType.replace('image/', '').toUpperCase()} ·{' '}
-                        <strong>{formatBytes(compressedImage.compressedBytes)}</strong>{' '}
-                        <span>(from {formatBytes(compressedImage.originalBytes)})</span>
-                      </div>
-                      <div className="image-meta-line">
-                        Base64: {compressedImage.dataUrl.length} chars
-                      </div>
-                      <div className="image-meta-actions">
-                        <button
-                          id="btn-replace-image"
-                          type="button"
-                          className="inline-link-btn"
-                          onClick={() => imageFileInputRef.current?.click()}
-                        >
-                          <RefreshCw size={12} />
-                          <span>Replace</span>
-                        </button>
-                        <button
-                          id="btn-copy-image-base64"
-                          type="button"
-                          className="inline-link-btn"
-                          onClick={() => void handleCopyImageBase64()}
-                        >
-                          <Copy size={12} />
-                          <span>Copy Base64</span>
-                        </button>
-                      </div>
-                    </div>
+                    imageFileInputRef.current?.click()
+                  }
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  setIsDraggingImage(true)
+                }}
+                onDragLeave={() => setIsDraggingImage(false)}
+                onDrop={handleImageDrop}
+              >
+                <ImageUp size={24} strokeWidth={1.8} />
+                <span className="md-dropzone-title">
+                  {isCompressingImage ? 'Compressing image…' : 'Choose an image'}
+                </span>
+                <span className="md-dropzone-sub">
+                  Auto-resized locally to fit a single QR code
+                </span>
+              </div>
+            ) : (
+              <div className="md-img-preview">
+                <img
+                  src={compressedImage.dataUrl}
+                  alt="Compressed image preview"
+                  className="md-img-thumb"
+                />
+                <div className="md-img-meta">
+                  <div className="md-img-dims">
+                    {compressedImage.width}×{compressedImage.height} ·{' '}
+                    {formatBytes(compressedImage.compressedBytes)}
                   </div>
-
-                  <div className="preset-row" role="radiogroup" aria-label="Image QR fit preset">
+                  <div className="md-img-actions">
                     <button
                       id="btn-preset-scannable"
                       type="button"
-                      role="radio"
-                      aria-checked={imagePreset === 'scannable'}
-                      className={`preset-pill${imagePreset === 'scannable' ? ' is-active' : ''}`}
+                      className={`md-mini-chip${imagePreset === 'scannable' ? ' is-selected' : ''}`}
                       onClick={() => handleChangeImagePreset('scannable')}
                       disabled={isCompressingImage}
                     >
-                      <span>Scannable</span>
-                      <small>Compact QR (~0.9 KB)</small>
+                      Compact
                     </button>
                     <button
                       id="btn-preset-detail"
                       type="button"
-                      role="radio"
-                      aria-checked={imagePreset === 'detail'}
-                      className={`preset-pill${imagePreset === 'detail' ? ' is-active' : ''}`}
+                      className={`md-mini-chip${imagePreset === 'detail' ? ' is-selected' : ''}`}
                       onClick={() => handleChangeImagePreset('detail')}
                       disabled={isCompressingImage}
                     >
-                      <span>Max Detail</span>
-                      <small>Sharper, denser QR (~1.7 KB)</small>
+                      Detail
+                    </button>
+                    <button
+                      id="btn-replace-image"
+                      type="button"
+                      className="md-mini-chip"
+                      onClick={() => imageFileInputRef.current?.click()}
+                    >
+                      <RefreshCw size={12} />
+                      <span>Change</span>
+                    </button>
+                    <button
+                      id="btn-copy-image-base64"
+                      type="button"
+                      className="md-mini-chip"
+                      onClick={() => void handleCopyImageBase64()}
+                    >
+                      Base64
                     </button>
                   </div>
                 </div>
-              )}
+              </div>
+            )}
 
-              {willEncrypt && compressedImage && (
-                <div className="field-group">
-                  <label htmlFor="input-image-caption" className="field-label">
-                    Encrypted Caption{' '}
-                    <span className="field-hint">(optional, hidden inside QR)</span>
-                  </label>
-                  <input
-                    id="input-image-caption"
-                    type="text"
-                    className="text-input"
-                    placeholder="e.g., Badge photo or key diagram"
-                    value={imageCaption}
-                    onChange={(e) => setImageCaption(e.target.value)}
-                    maxLength={80}
-                  />
-                </div>
-              )}
-            </div>
-          )}
+            {willEncrypt && compressedImage && (
+              <div className="md-field">
+                <label htmlFor="input-image-caption" className="md-label">
+                  Caption (optional)
+                </label>
+                <input
+                  id="input-image-caption"
+                  type="text"
+                  className="md-input"
+                  placeholder="Encrypted caption"
+                  value={imageCaption}
+                  onChange={(e) => setImageCaption(e.target.value)}
+                  maxLength={80}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
-          {/* Optional Encryption Passphrase */}
-          <div className="field-group">
-            <div className="field-label-row">
-              <label htmlFor="input-encrypt-key" className="field-label">
-                Password / Key <span className="field-hint">(optional)</span>
-              </label>
+        {/* Optional Password Field */}
+        <div className="md-field">
+          <div className="md-label-row">
+            <label htmlFor="input-encrypt-key" className="md-label">
+              Password <span className="md-optional">(optional)</span>
+            </label>
+            <button
+              id="btn-generate-key"
+              type="button"
+              className="md-inline-btn"
+              onClick={handleGeneratePassphrase}
+            >
+              <Dices size={14} />
+              <span>Generate</span>
+            </button>
+          </div>
+
+          <div className="md-input-wrap">
+            <input
+              id="input-encrypt-key"
+              type={showKey ? 'text' : 'password'}
+              className={`md-input mono${passphrase ? ' has-two-icons' : ' has-one-icon'}`}
+              placeholder="Optional passphrase"
+              value={passphrase}
+              onChange={(e) => setPassphrase(e.target.value)}
+              autoComplete="new-password"
+            />
+            <div className="md-input-end">
+              {passphrase && (
+                <button
+                  id="btn-copy-key"
+                  type="button"
+                  className="md-icon-btn md-icon-btn-sm"
+                  onClick={handleCopyKey}
+                  aria-label="Copy password"
+                  title="Copy password"
+                >
+                  <Copy size={15} />
+                </button>
+              )}
               <button
-                id="btn-generate-key"
+                id="btn-toggle-key-visibility"
                 type="button"
-                className="inline-link-btn"
-                onClick={handleGeneratePassphrase}
+                className="md-icon-btn md-icon-btn-sm"
+                onClick={() => setShowKey((v) => !v)}
+                aria-label={showKey ? 'Hide password' : 'Show password'}
               >
-                <Dices size={13} />
-                <span>Generate Key</span>
+                {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
+          </div>
 
-            <div className="input-with-actions">
-              <input
-                id="input-encrypt-key"
-                type={showKey ? 'text' : 'password'}
-                className="text-input mono"
-                placeholder="Leave blank for standard QR, or set a key to encrypt..."
-                value={passphrase}
-                onChange={(e) => setPassphrase(e.target.value)}
-                autoComplete="new-password"
-              />
-              <div className="input-trailing">
-                {passphrase && (
-                  <button
-                    id="btn-copy-key"
-                    type="button"
-                    className="inline-icon-btn"
-                    onClick={handleCopyKey}
-                    title="Copy passphrase"
-                    aria-label="Copy passphrase"
-                  >
-                    <Copy size={14} />
-                  </button>
-                )}
-                <button
-                  id="btn-toggle-key-visibility"
-                  type="button"
-                  className="inline-icon-btn"
-                  onClick={() => setShowKey((v) => !v)}
-                  aria-label={showKey ? 'Hide passphrase' : 'Show passphrase'}
-                >
-                  {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
+          {willEncrypt ? (
+            <div className="md-strength-row" aria-live="polite">
+              <div className="md-strength-track" aria-hidden="true">
+                <div
+                  className={`md-strength-fill lvl-${keyStrength.score}`}
+                  style={{ width: `${keyStrength.score * 25}%` }}
+                />
               </div>
+              <span className={`md-strength-tag lvl-${keyStrength.score}`}>
+                {keyStrength.label}
+              </span>
             </div>
+          ) : (
+            <span className="md-helper">
+              Add a password to encrypt locally with AES-256-GCM.
+            </span>
+          )}
+        </div>
 
-            {willEncrypt ? (
-              <div className="strength-meter" aria-live="polite">
-                <div className="strength-bars" aria-hidden="true">
-                  {[1, 2, 3, 4].map((idx) => (
-                    <span
-                      key={idx}
-                      className={`strength-bar${
-                        keyStrength.score >= idx ? ` lvl-${keyStrength.score}` : ''
-                      }`}
-                    />
+        {/* Minimal Collapsible Card Options */}
+        <div>
+          <button
+            id="btn-toggle-qr-options"
+            type="button"
+            className="md-text-btn"
+            onClick={() => setShowOptions((v) => !v)}
+            aria-expanded={showOptions}
+          >
+            <SlidersHorizontal size={14} />
+            <span>{showOptions ? 'Hide card options' : 'Card label & error correction'}</span>
+          </button>
+
+          {showOptions && (
+            <div className="md-options-tray">
+              <div className="md-field">
+                <label htmlFor="input-public-label" className="md-label">
+                  Printed label <span className="md-optional">(visible on card)</span>
+                </label>
+                <input
+                  id="input-public-label"
+                  type="text"
+                  className="md-input"
+                  placeholder="e.g., Guest Wi-Fi"
+                  value={publicLabel}
+                  onChange={(e) => setPublicLabel(e.target.value)}
+                  maxLength={48}
+                />
+              </div>
+
+              <div className="md-field">
+                <span className="md-label">Error correction</span>
+                <div className="md-ec-row" role="radiogroup" aria-label="QR error correction">
+                  {EC_LEVELS.map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      role="radio"
+                      aria-checked={ecLevel === lvl}
+                      className={`md-mini-chip${ecLevel === lvl ? ' is-selected' : ''}`}
+                      onClick={() => setEcLevel(lvl)}
+                    >
+                      {lvl}
+                    </button>
                   ))}
                 </div>
-                <div className="strength-meta">
-                  <span>{keyStrength.hint}</span>
-                  <span className={`strength-label lvl-${keyStrength.score}`}>
-                    {keyStrength.label}
-                  </span>
-                </div>
               </div>
-            ) : (
-              <div className="unencrypted-hint">
-                <LockOpen size={13} style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>
-                  No password set — generates a standard unencrypted QR readable by any camera.
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Collapsible QR Print & Error Correction Settings */}
-          <div className="options-disclosure">
-            <button
-              id="btn-toggle-qr-options"
-              type="button"
-              className="disclosure-toggle"
-              onClick={() => setShowOptions((v) => !v)}
-              aria-expanded={showOptions}
-            >
-              {showOptions ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-              <span>QR Card Label &amp; Error Correction ({ecLevel})</span>
-            </button>
-
-            {showOptions && (
-              <div className="options-body">
-                <div className="field-group">
-                  <div className="field-label-row">
-                    <label htmlFor="input-public-label" className="field-label">
-                      Printed Card Label{' '}
-                      <span className="field-hint">(visible plaintext on card)</span>
-                    </label>
-                  </div>
-                  <input
-                    id="input-public-label"
-                    type="text"
-                    className="text-input"
-                    placeholder="e.g., Luggage Tag, Guest Wi-Fi"
-                    value={publicLabel}
-                    onChange={(e) => setPublicLabel(e.target.value)}
-                    maxLength={48}
-                  />
-                </div>
-
-                <div className="field-group">
-                  <span className="field-label">Error Correction Level</span>
-                  <div className="ec-selector" role="radiogroup" aria-label="QR error correction">
-                    {EC_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.level}
-                        type="button"
-                        role="radio"
-                        aria-checked={ecLevel === opt.level}
-                        className={`ec-pill${ecLevel === opt.level ? ' is-active' : ''}`}
-                        onClick={() => void handleReRenderEc(opt.level)}
-                        title={opt.hint}
-                      >
-                        <span className="ec-code">{opt.level}</span>
-                        <span className="ec-pct">{opt.pct}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {error && (
-            <div className="form-error" role="alert">
-              <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <button
-            id="btn-encrypt-generate"
-            type="submit"
-            className="btn-primary"
-            disabled={!hasContent || isGenerating}
-          >
-            {willEncrypt ? <Lock size={16} /> : <QrCode size={16} />}
-            <span>
-              {isGenerating
-                ? willEncrypt
-                  ? 'Deriving Key & Locking…'
-                  : 'Encoding QR…'
-                : willEncrypt
-                  ? 'Encrypt & Generate QR'
-                  : 'Generate Standard QR (No Password)'}
-            </span>
-          </button>
-        </div>
-      </form>
-
-      {/* Right Column: Generated QR Stage */}
-      <section className="surface-card qr-stage-card" aria-label="Generated QR Output">
-        <div className="card-header">
-          <h2 className="card-title">
-            <QrCode size={17} />
-            <span>{output?.isEncrypted === false ? 'Standard QR Output' : 'QR Output'}</span>
-          </h2>
-
-          {output && (
-            <div className="qr-preview-toggle" role="tablist" aria-label="Output view mode">
-              <button
-                id="btn-view-qr"
-                type="button"
-                role="tab"
-                aria-selected={previewMode === 'qr'}
-                className={`qr-preview-tab${previewMode === 'qr' ? ' is-active' : ''}`}
-                onClick={() => setPreviewMode('qr')}
-              >
-                QR Code
-              </button>
-              <button
-                id="btn-view-plain-sight"
-                type="button"
-                role="tab"
-                aria-selected={previewMode === 'plain-sight'}
-                className={`qr-preview-tab${previewMode === 'plain-sight' ? ' is-active' : ''}`}
-                onClick={() => setPreviewMode('plain-sight')}
-              >
-                What Cameras See
-              </button>
             </div>
           )}
         </div>
 
-        {!output ? (
-          <div className="qr-empty-state">
-            <div className="qr-empty-icon">
-              <ShieldCheck size={26} strokeWidth={1.7} />
-            </div>
-            <h3 className="qr-empty-title">Ready to Generate Your QR</h3>
-            <p className="qr-empty-desc">
-              Enter text, a link, credentials, or an auto-fit image. Leave the password blank for
-              a standard QR, or set a key to lock with AES-256-GCM.
-            </p>
+        {error && (
+          <div className="md-error-box" role="alert">
+            <AlertCircle size={16} />
+            <span>{error}</span>
           </div>
-        ) : (
-          <>
-            {previewMode === 'qr' ? (
-              <div className="qr-physical-card">
-                <img
-                  src={output.qrMeta.dataUrl}
-                  alt={output.isEncrypted ? 'Encrypted LocQR code' : 'Standard unencrypted QR code'}
-                  className="qr-image"
-                />
-                <div className="qr-card-footer">
-                  {publicLabel.trim() && (
-                    <div className="qr-public-label">{publicLabel.trim()}</div>
-                  )}
-                  <div className="qr-card-stamp">
-                    {output.isEncrypted
-                      ? 'LOCQR · AES-256-GCM ENCRYPTED'
-                      : 'LOCQR · STANDARD QR (UNENCRYPTED)'}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="plain-sight-box">
-                <div className="plain-sight-header">
-                  <span>STANDARD CAMERA READOUT</span>
-                  <span>{output.payload.length} chars</span>
-                </div>
-                <pre className="cipher-code">{output.payload}</pre>
-                <p className="plain-sight-note">
-                  {output.isEncrypted
-                    ? 'Anyone scanning this QR with an ordinary phone camera sees only this authenticated ciphertext. Plaintext, images, and content type stay unreadable without your key.'
-                    : 'No password was set — any standard phone camera or QR reader can read this payload directly. Enter a password above to lock it with AES-256-GCM.'}
-                </p>
-              </div>
-            )}
-
-            <div className="telemetry-bar" aria-label="QR payload metadata">
-              <span className={`telemetry-badge${output.isEncrypted ? '' : ' is-plain'}`}>
-                {output.isEncrypted ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
-                <span>
-                  {output.isEncrypted ? 'Encrypted' : 'Unencrypted'} · QR v{output.qrMeta.version}{' '}
-                  (EC {output.usedEcLevel}) · {output.qrMeta.scannability}
-                </span>
-              </span>
-              {output.encResult ? (
-                <span>
-                  {output.encResult.ciphertextBytes}B sealed
-                  {output.encResult.compressed ? ' · deflated' : ''} · salt #
-                  {output.encResult.saltHexPreview}
-                </span>
-              ) : (
-                <span>{output.payload.length} chars plaintext</span>
-              )}
-            </div>
-
-            <div className="qr-action-grid">
-              <button
-                id="btn-download-png"
-                type="button"
-                className="btn-secondary"
-                onClick={() => void handleDownloadPng()}
-              >
-                <Download size={15} />
-                <span>Download PNG</span>
-              </button>
-
-              <button
-                id="btn-download-svg"
-                type="button"
-                className="btn-secondary"
-                onClick={handleDownloadSvg}
-              >
-                <Download size={15} />
-                <span>Download SVG</span>
-              </button>
-
-              <button
-                id="btn-copy-image"
-                type="button"
-                className="btn-secondary"
-                onClick={() => void handleCopyQrImage()}
-              >
-                <Copy size={15} />
-                <span>Copy Image</span>
-              </button>
-
-              <button
-                id="btn-print-card"
-                type="button"
-                className="btn-secondary"
-                onClick={() => window.print()}
-              >
-                <Printer size={15} />
-                <span>Print Card</span>
-              </button>
-            </div>
-
-            <div className="qr-verify-bar">
-              <button
-                id="btn-copy-cipher"
-                type="button"
-                className="inline-link-btn"
-                onClick={() => void handleCopyRawPayload()}
-              >
-                <Copy size={13} />
-                <span>{output.isEncrypted ? 'Copy Ciphertext' : 'Copy QR Payload'}</span>
-              </button>
-
-              <button
-                id="btn-test-unlock"
-                type="button"
-                className="inline-link-btn"
-                onClick={() => onTestUnlock(output.payload)}
-              >
-                <span>Test in Scanner</span>
-                <ArrowRight size={13} />
-              </button>
-            </div>
-          </>
         )}
-      </section>
-    </div>
+
+        <button
+          id="btn-encrypt-generate"
+          type="submit"
+          className="md-filled-btn"
+          disabled={!hasContent || isGenerating}
+        >
+          {willEncrypt ? <Lock size={17} /> : <QrCode size={17} />}
+          <span>
+            {isGenerating
+              ? willEncrypt
+                ? 'Encrypting…'
+                : 'Creating…'
+              : willEncrypt
+                ? 'Encrypt & Create QR'
+                : 'Create QR Code'}
+          </span>
+        </button>
+      </div>
+    </form>
   )
 }

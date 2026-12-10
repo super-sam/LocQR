@@ -3,7 +3,6 @@ import {
   MoreVertical,
   PlusSquare,
   Share,
-  Smartphone,
   X,
 } from 'lucide-react'
 import type { MobilePlatform } from '../lib/pwa'
@@ -26,47 +25,42 @@ export function InstallShortcutBanner({
 }: InstallShortcutBannerProps) {
   if (!visible) return null
 
-  const subtitle = canNativeInstall
-    ? 'Install the shortcut icon for 1-tap offline QR locking & scanning.'
+  const label = canNativeInstall
+    ? 'Add LocQR icon to Home Screen'
     : platform === 'ios'
-      ? 'Add the LocQR icon to your iPhone Home Screen for offline access.'
-      : 'Pin LocQR to your Home Screen like a native offline app.'
+      ? 'Add LocQR to iPhone Home Screen'
+      : 'Add LocQR shortcut icon'
 
   return (
     <aside
       id="install-shortcut-banner"
-      className="install-banner"
+      className="md-install-bar"
       role="region"
       aria-label="Add LocQR shortcut to Home Screen"
     >
-      <div className="install-banner-inner">
-        <div className="install-banner-brand">
-          <BrandMark size={38} />
-          <div className="install-banner-copy">
-            <div className="install-banner-title">Add LocQR Shortcut Icon</div>
-            <div className="install-banner-sub">{subtitle}</div>
-          </div>
+      <div className="md-install-bar-inner">
+        <div className="md-install-bar-left">
+          <BrandMark size={28} />
+          <span className="md-install-bar-text">{label}</span>
         </div>
 
-        <div className="install-banner-actions">
+        <div className="md-install-bar-actions">
           <button
             id="btn-banner-add-shortcut"
             type="button"
-            className="btn-primary btn-accent install-banner-cta"
+            className="md-filled-btn md-compact-btn"
             onClick={onInstallClick}
           >
-            {canNativeInstall ? <Download size={15} /> : <Smartphone size={15} />}
-            <span>{canNativeInstall ? 'Add Shortcut' : 'Add to Home'}</span>
+            {canNativeInstall ? 'Install' : 'Add'}
           </button>
-
           <button
             id="btn-banner-dismiss"
             type="button"
-            className="inline-icon-btn install-banner-close"
+            className="md-icon-btn md-icon-btn-sm"
             onClick={onDismiss}
-            aria-label="Dismiss Add to Home Screen prompt"
+            aria-label="Dismiss shortcut prompt"
           >
-            <X size={17} />
+            <X size={16} />
           </button>
         </div>
       </div>
@@ -95,7 +89,7 @@ export function ShortcutGuideModal({
 
   return (
     <div
-      className="modal-backdrop"
+      className="md-scrim"
       role="dialog"
       aria-modal="true"
       aria-labelledby="shortcut-guide-title"
@@ -103,115 +97,98 @@ export function ShortcutGuideModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="modal-sheet">
-        <div className="modal-head">
-          <div className="modal-title-group">
-            <BrandMark size={36} />
+      <div className="md-dialog-sheet">
+        <div className="md-dialog-head">
+          <div className="md-dialog-title-row">
+            <BrandMark size={32} />
             <div>
-              <h2 id="shortcut-guide-title" className="modal-title">
-                Add LocQR to Home Screen
+              <h2 id="shortcut-guide-title" className="md-dialog-title">
+                Add LocQR Shortcut
               </h2>
-              <p className="modal-subtitle">
-                Creates an app shortcut icon &amp; works completely offline.
-              </p>
+              <p className="md-dialog-sub">Launch offline from your Home Screen</p>
             </div>
           </div>
           <button
             id="btn-close-shortcut-guide"
             type="button"
-            className="inline-icon-btn"
+            className="md-icon-btn"
             onClick={onClose}
-            aria-label="Close instructions"
+            aria-label="Close"
           >
             <X size={18} />
           </button>
         </div>
 
         {canNativeInstall ? (
-          <div className="field-stack">
-            <p className="modal-note">
-              Your browser supports direct one-tap installation. Tap below to add the{' '}
-              <strong>LocQR</strong> shortcut icon straight to your Home Screen.
+          <div className="md-stack">
+            <p className="md-body-muted">
+              Install LocQR directly to place its app icon on your Home Screen.
             </p>
             <button
               id="btn-modal-native-install"
               type="button"
-              className="btn-primary btn-accent"
+              className="md-filled-btn"
               onClick={onTriggerNativeInstall}
             >
-              <Download size={16} />
-              <span>Install LocQR Shortcut Now</span>
+              <Download size={17} />
+              <span>Install Shortcut</span>
             </button>
           </div>
         ) : platform === 'ios' ? (
-          <div className="field-stack">
+          <div className="md-stack">
             {!isIosSafari && (
-              <div className="modal-tip">
-                For the cleanest iOS app icon, open this link in <strong>Safari</strong> (or use
-                the Share button in Chrome on iOS 16.4+).
-              </div>
+              <p className="md-info-note">
+                Open this page in <strong>Safari</strong> for the best Home Screen icon experience.
+              </p>
             )}
-
-            <ol className="guide-steps">
-              <li className="guide-step">
-                <span className="guide-icon">
+            <ol className="md-guide-list">
+              <li className="md-guide-item">
+                <span className="md-guide-badge">
                   <Share size={17} />
                 </span>
                 <div>
-                  <strong>1. Tap the Share button</strong>
-                  <p>Located at the bottom toolbar in Safari (square with an upward arrow).</p>
+                  <strong>Tap Share</strong>
+                  <p>At the bottom of Safari&apos;s toolbar.</p>
                 </div>
               </li>
-              <li className="guide-step">
-                <span className="guide-icon">
+              <li className="md-guide-item">
+                <span className="md-guide-badge">
                   <PlusSquare size={17} />
                 </span>
                 <div>
-                  <strong>2. Tap &ldquo;Add to Home Screen&rdquo;</strong>
-                  <p>Scroll down the Share sheet, tap Add to Home Screen, then confirm &ldquo;Add&rdquo;.</p>
+                  <strong>Tap &ldquo;Add to Home Screen&rdquo;</strong>
+                  <p>Scroll down the menu, then tap Add.</p>
                 </div>
               </li>
             </ol>
-
-            <button
-              type="button"
-              className="btn-secondary"
-              style={{ width: '100%' }}
-              onClick={onClose}
-            >
-              Got it
+            <button type="button" className="md-tonal-btn" onClick={onClose}>
+              Done
             </button>
           </div>
         ) : (
-          <div className="field-stack">
-            <ol className="guide-steps">
-              <li className="guide-step">
-                <span className="guide-icon">
+          <div className="md-stack">
+            <ol className="md-guide-list">
+              <li className="md-guide-item">
+                <span className="md-guide-badge">
                   <MoreVertical size={17} />
                 </span>
                 <div>
-                  <strong>1. Open your browser menu</strong>
-                  <p>Tap the three-dot menu icon in Chrome, Edge, or Firefox on your phone.</p>
+                  <strong>Open browser menu</strong>
+                  <p>Tap the three-dot menu in your mobile browser.</p>
                 </div>
               </li>
-              <li className="guide-step">
-                <span className="guide-icon">
+              <li className="md-guide-item">
+                <span className="md-guide-badge">
                   <PlusSquare size={17} />
                 </span>
                 <div>
-                  <strong>2. Select &ldquo;Add to Home screen&rdquo; or &ldquo;Install app&rdquo;</strong>
-                  <p>Confirm to place the LocQR vault icon directly on your Home Screen.</p>
+                  <strong>Tap &ldquo;Add to Home screen&rdquo;</strong>
+                  <p>Confirm to place the LocQR icon on your Home Screen.</p>
                 </div>
               </li>
             </ol>
-
-            <button
-              type="button"
-              className="btn-secondary"
-              style={{ width: '100%' }}
-              onClick={onClose}
-            >
-              Got it
+            <button type="button" className="md-tonal-btn" onClick={onClose}>
+              Done
             </button>
           </div>
         )}

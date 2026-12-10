@@ -1,4 +1,4 @@
-import { Download, Moon, ShieldCheck, Smartphone, Sun, WifiOff } from 'lucide-react'
+import { Download, Moon, Smartphone, Sun, WifiOff } from 'lucide-react'
 import { BrandMark } from './BrandMark'
 
 interface HeaderProps {
@@ -19,53 +19,43 @@ export function Header({
   onShortcutAction,
 }: HeaderProps) {
   return (
-    <header className="site-header">
-      <div className="container header-inner">
-        <a href="#top" className="brand-link" aria-label="LocQR Home">
-          <BrandMark size={34} />
-          <span className="brand-wordmark">
-            <span className="brand-name">LocQR</span>
-            <span className="brand-tag">Zero-Knowledge QR</span>
-          </span>
+    <header className="md-top-bar">
+      <div className="container md-top-bar-inner">
+        <a href="#top" className="md-brand" aria-label="LocQR Home">
+          <BrandMark size={30} />
+          <span className="md-brand-title">LocQR</span>
         </a>
 
-        <div className="header-actions">
-          <span
-            className={`status-chip${isOffline ? ' is-offline' : ''}`}
-            title={
-              isOffline
-                ? 'Running completely offline from local PWA cache'
-                : 'All encryption and decryption run strictly in your browser'
-            }
-          >
-            {isOffline ? <WifiOff size={13} /> : <ShieldCheck size={13} />}
-            <span className="status-chip-text">
-              {isOffline ? 'Offline Ready' : '100% Local Crypto'}
+        <div className="md-top-actions">
+          {isOffline && (
+            <span className="md-offline-pill" title="Working offline from local cache">
+              <WifiOff size={14} />
+              <span>Offline</span>
             </span>
-          </span>
+          )}
 
           {showShortcutAction && (
             <button
               id="btn-install-pwa"
               type="button"
-              className="icon-btn install-btn"
+              className="md-tonal-btn md-compact-btn"
               onClick={onShortcutAction}
-              title="Add LocQR shortcut icon to your Home Screen"
+              title="Add LocQR shortcut icon to Home Screen"
             >
-              {canNativeInstall ? <Download size={15} /> : <Smartphone size={15} />}
-              <span className="install-btn-label">Add Shortcut</span>
+              {canNativeInstall ? <Download size={16} /> : <Smartphone size={16} />}
+              <span className="install-btn-label">Install</span>
             </button>
           )}
 
           <button
             id="btn-toggle-theme"
             type="button"
-            className="icon-btn"
+            className="md-icon-btn"
             onClick={onToggleTheme}
             aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
           >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
           </button>
         </div>
       </div>
