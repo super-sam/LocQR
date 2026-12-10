@@ -180,3 +180,96 @@ export function getExtensionForMime(mime: string): string {
   if (mime === 'image/gif') return 'gif'
   return 'jpg'
 }
+
+export function isIosDevice(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const ua = navigator.userAgent || ''
+  const isTouchMac =
+    navigator.platform === 'MacIntel' &&
+    typeof navigator.maxTouchPoints === 'number' &&
+    navigator.maxTouchPoints > 1
+  return /iPad|iPhone|iPod/.test(ua) || isTouchMac
+}
+
+/**
+ * Synchronously converts a base64 data URL into a real Blob.
+ * Avoids iOS Safari failing on <a href="data:..." download> links.
+ */
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/)
+  if (!match) {
+    throw new Error('Invalid base64 image data URL.')
+  }
+  const mimeType = match[1]
+  const binary = atob(match[2])
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return new Blob([bytes], { type: mimeType })
+}
+
+/**
+ * Converts a loaded <img> (e.g. WebP) into a PNG Blob so iOS Photos
+ * always shows "Save Image" reliably in the native Share Sheet.
+ */
+export function imageElementToPngBlob(img: HTMLImageElement): Promise<Blob | null> {
+  const w = img.naturalWidth
+  const h = img.naturalHeight
+  if (!w || !h) return Promise.resolve(null)
+
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return Promise.resolve(null)
+  ctx.drawImage(img, 0, 0, w, h)
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/png')
+  })
+}
+
+/**
+ * Saves an image Blob reliably across iOS Safari / iOS PWA, Android, and Desktop:
+ * - On iOS, uses Web Share API Level 2 (files) to open the native Share Sheet
+ *   ("Save Image" to Photos or "Save to Files") because iOS ignores data: downloads.
+ * - Elsewhere, uses a Blob Object URL attached to the DOM with delayed revocation.
+ */
+export async function saveImageBlob(
+  blob: Blob,
+  filename: string,
+  title = 'LocQR Image',
+): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const file = new File([blob], filename, { type: blob.type || 'image/png' })
+
+  if (
+    isIosDevice() &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function' &&
+    navigator.canShare({ files: [file] })
+  ) {
+    try {
+      await navigator.share({ files: [file], title })
+      return 'shared'
+    } catch (err) {
+      if ((err as DOMException | undefined)?.name === 'AbortError') {
+        return 'cancelled'
+      }
+      // Fall through to Blob URL download if share fails for any other reason
+    }
+  }
+
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.rel = 'noopener'
+  a.style.display = 'none'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  // Delay revocation so Safari / mobile browsers finish reading the Blob
+  window.setTimeout(() => URL.revokeObjectURL(url), 15_000)
+  return 'downloaded'
+}

@@ -34,6 +34,7 @@ import {
   type ImageFitPreset,
   compressImageForQr,
   formatBytes,
+  saveImageBlob,
 } from '../lib/image'
 import { evaluateKeyStrength, generatePassphrase } from '../lib/passphrase'
 import {
@@ -295,18 +296,19 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
         publicLabel,
         output.isEncrypted,
       )
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
       const safeName = (publicLabel.trim() || 'locqr')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '')
-      a.href = url
-      a.download = `${safeName || 'locqr'}.png`
-      a.click()
-      URL.revokeObjectURL(url)
-      trackEvent({ event: 'locqr_qr_exported', format: 'png', encrypted: output.isEncrypted })
-      onToast('PNG saved')
+      const result = await saveImageBlob(
+        blob,
+        `${safeName || 'locqr'}.png`,
+        publicLabel.trim() || 'LocQR Code',
+      )
+      if (result !== 'cancelled') {
+        trackEvent({ event: 'locqr_qr_exported', format: 'png', encrypted: output.isEncrypted })
+        onToast(result === 'shared' ? 'PNG saved / shared' : 'PNG saved')
+      }
     } catch {
       onToast('Could not save PNG')
     }
@@ -323,8 +325,10 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
       .replace(/^-|-$/g, '')
     a.href = url
     a.download = `${safeName || 'locqr'}.svg`
+    document.body.appendChild(a)
     a.click()
-    URL.revokeObjectURL(url)
+    document.body.removeChild(a)
+    window.setTimeout(() => URL.revokeObjectURL(url), 15_000)
     trackEvent({ event: 'locqr_qr_exported', format: 'svg', encrypted: output.isEncrypted })
     onToast('SVG saved')
   }

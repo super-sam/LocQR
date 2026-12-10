@@ -1087,6 +1087,8 @@ button {
   border-radius: 12px;
   background: #ffffff;
   object-fit: contain;
+  -webkit-touch-callout: default;
+  user-select: auto;
 }
 
 .md-img-caption {

@@ -26,7 +26,13 @@ import {
   isLocQRPayload,
   isSafeImageDataUrl,
 } from '../lib/crypto'
-import { getExtensionForMime } from '../lib/image'
+import {
+  dataUrlToBlob,
+  getExtensionForMime,
+  imageElementToPngBlob,
+  isIosDevice,
+  saveImageBlob,
+} from '../lib/image'
 import { decodeQrFromImageFile } from '../lib/qr'
 import { CameraScanner } from './CameraScanner'
 
@@ -69,6 +75,9 @@ export function UnlockPanel({
 
   const keyInputRef = useRef<HTMLInputElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  // Pre-converted PNG blob for instant synchronous navigator.share on iOS (WebP -> PNG)
+  const readyPngBlobRef = useRef<Blob | null>(null)
+  const onIos = isIosDevice()
 
   useEffect(() => {
     if (initialPayload && isLocQRPayload(initialPayload)) {
@@ -82,6 +91,7 @@ export function UnlockPanel({
     const id = window.setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
+          readyPngBlobRef.current = null
           setUnlockedSecret(null)
           setDecryptKey('')
           setShowCredPassword(false)
@@ -100,6 +110,7 @@ export function UnlockPanel({
   ) => {
     const trimmed = raw.trim()
     const encrypted = isLocQRPayload(trimmed)
+    readyPngBlobRef.current = null
     setScannedRaw(trimmed)
     setUnlockedSecret(null)
     setDecryptError(null)
@@ -151,6 +162,7 @@ export function UnlockPanel({
         },
         demoKey,
       )
+      readyPngBlobRef.current = null
       setScannedRaw(encrypted.payload)
       setUnlockedSecret(null)
       setDecryptKey('')
@@ -172,6 +184,7 @@ export function UnlockPanel({
 
     try {
       const secret = await decryptPayload(scannedRaw, decryptKey)
+      readyPngBlobRef.current = null
       setUnlockedSecret(secret)
       setShowCredPassword(false)
       setSecondsLeft(AUTO_CLEAR_SECONDS)
@@ -189,6 +202,7 @@ export function UnlockPanel({
   }
 
   const handleReset = () => {
+    readyPngBlobRef.current = null
     setScannedRaw('')
     setPasteDraft('')
     setDecryptKey('')
@@ -208,17 +222,38 @@ export function UnlockPanel({
     }
   }
 
-  const handleDownloadDataUrlImage = (dataUrl: string, mime: string, nameHint?: string) => {
-    const ext = getExtensionForMime(mime)
-    const safeName = (nameHint?.trim() || 'locqr-image')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-    const a = document.createElement('a')
-    a.href = dataUrl
-    a.download = `${safeName || 'locqr-image'}.${ext}`
-    a.click()
-    onToast('Image downloaded')
+  const handleUnlockedImgLoad = (img: HTMLImageElement) => {
+    void imageElementToPngBlob(img).then((pngBlob) => {
+      if (pngBlob) readyPngBlobRef.current = pngBlob
+    })
+  }
+
+  const handleDownloadDataUrlImage = async (
+    dataUrl: string,
+    mime: string,
+    nameHint?: string,
+  ) => {
+    try {
+      const safeName = (nameHint?.trim() || 'locqr-image')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+
+      // On iOS, prefer pre-converted PNG so Photos always shows "Save Image" reliably
+      const usePng = onIos && readyPngBlobRef.current !== null
+      const blob = usePng ? readyPngBlobRef.current! : dataUrlToBlob(dataUrl)
+      const ext = usePng ? 'png' : getExtensionForMime(mime)
+      const filename = `${safeName || 'locqr-image'}.${ext}`
+
+      const result = await saveImageBlob(blob, filename, nameHint || 'LocQR Image')
+      if (result === 'downloaded') {
+        onToast('Image saved')
+      } else if (result === 'shared') {
+        onToast('Image saved / shared')
+      }
+    } catch {
+      onToast('Long-press the image to save to Photos')
+    }
   }
 
   const isEncryptedLocQR = Boolean(scannedRaw && isLocQRPayload(scannedRaw))
@@ -282,17 +317,27 @@ export function UnlockPanel({
             {isPlainImageQr && plainImageMime ? (
               <>
                 <div className="md-unlocked-img-box">
-                  <img src={scannedRaw} alt="Decoded QR image" className="md-unlocked-img" />
+                  <img
+                    src={scannedRaw}
+                    alt="Decoded QR image"
+                    className="md-unlocked-img"
+                    onLoad={(e) => handleUnlockedImgLoad(e.currentTarget)}
+                  />
+                  {onIos && (
+                    <span className="md-helper">
+                      Tap Save Image or press &amp; hold the image to save to Photos.
+                    </span>
+                  )}
                 </div>
                 <div className="md-row-actions">
                   <button
                     id="btn-download-plain-image"
                     type="button"
                     className="md-filled-btn"
-                    onClick={() => handleDownloadDataUrlImage(scannedRaw, plainImageMime)}
+                    onClick={() => void handleDownloadDataUrlImage(scannedRaw, plainImageMime)}
                   >
                     <Download size={16} />
-                    <span>Download Image</span>
+                    <span>{onIos ? 'Save Image' : 'Download Image'}</span>
                   </button>
                   <button
                     type="button"
@@ -489,9 +534,15 @@ export function UnlockPanel({
                       src={dataUrl}
                       alt={unlockedSecret.image.caption || 'Unlocked secret image'}
                       className="md-unlocked-img"
+                      onLoad={(e) => handleUnlockedImgLoad(e.currentTarget)}
                     />
                     {unlockedSecret.image.caption && (
                       <div className="md-img-caption">{unlockedSecret.image.caption}</div>
+                    )}
+                    {onIos && (
+                      <span className="md-helper">
+                        Tap Save Image or press &amp; hold the image to save to Photos.
+                      </span>
                     )}
                   </div>
                   <div className="md-row-actions">
@@ -500,7 +551,7 @@ export function UnlockPanel({
                       type="button"
                       className="md-filled-btn"
                       onClick={() =>
-                        handleDownloadDataUrlImage(
+                        void handleDownloadDataUrlImage(
                           dataUrl,
                           unlockedSecret.image.mimeType,
                           unlockedSecret.image.caption,
@@ -508,7 +559,7 @@ export function UnlockPanel({
                       }
                     >
                       <Download size={16} />
-                      <span>Download Image</span>
+                      <span>{onIos ? 'Save Image' : 'Download Image'}</span>
                     </button>
                     <button
                       id="btn-copy-unlocked-image-b64"
