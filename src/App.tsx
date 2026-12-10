@@ -10,6 +10,7 @@ import { LockPanel } from './components/LockPanel'
 import { Toast } from './components/Toast'
 import { UnlockPanel } from './components/UnlockPanel'
 import { isWebCryptoAvailable } from './lib/crypto'
+import { trackEvent } from './lib/analytics'
 import { usePwaInstall } from './lib/pwa'
 
 type AppMode = 'lock' | 'unlock'
@@ -98,6 +99,7 @@ export function App() {
       const outcome = await triggerNativeInstall()
       if (outcome === 'accepted') {
         setShowShortcutGuide(false)
+        trackEvent({ event: 'locqr_pwa_installed' })
         showToast('LocQR shortcut added')
       }
       return
@@ -117,6 +119,10 @@ export function App() {
       setIsScannerActive(false)
     }
     setMode(nextMode)
+    trackEvent({
+      event: 'locqr_mode_changed',
+      mode: nextMode === 'lock' ? 'create' : 'scan',
+    })
   }
 
   const handleMobileQuickScan = () => {
@@ -124,6 +130,7 @@ export function App() {
     setUnlockSessionKey((k) => k + 1)
     setAutoStartCameraTrigger((t) => t + 1)
     setMode('unlock')
+    trackEvent({ event: 'locqr_mode_changed', mode: 'scan' })
     window.setTimeout(() => {
       workspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }, 40)

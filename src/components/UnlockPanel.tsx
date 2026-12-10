@@ -17,6 +17,7 @@ import {
   Timer,
 } from 'lucide-react'
 import { type DragEvent, type FormEvent, useEffect, useRef, useState } from 'react'
+import { trackEvent } from '../lib/analytics'
 import {
   type LocQRSecret,
   decryptPayload,
@@ -93,15 +94,20 @@ export function UnlockPanel({
     return () => window.clearInterval(id)
   }, [unlockedSecret, timerPaused, onToast])
 
-  const handleDetectedRaw = (raw: string) => {
+  const handleDetectedRaw = (
+    raw: string,
+    source: 'camera' | 'image' | 'paste' | 'demo',
+  ) => {
     const trimmed = raw.trim()
+    const encrypted = isLocQRPayload(trimmed)
     setScannedRaw(trimmed)
     setUnlockedSecret(null)
     setDecryptError(null)
     setScanError(null)
     setDemoHint(null)
+    trackEvent({ event: 'locqr_qr_scanned', source, encrypted })
 
-    if (isLocQRPayload(trimmed)) {
+    if (encrypted) {
       setTimeout(() => keyInputRef.current?.focus(), 60)
     }
   }
@@ -118,7 +124,7 @@ export function UnlockPanel({
         setScanError('No QR code found in that image.')
         return
       }
-      handleDetectedRaw(decoded)
+      handleDetectedRaw(decoded, 'image')
     } catch {
       setScanError('Could not read image file.')
     }
@@ -151,6 +157,7 @@ export function UnlockPanel({
       setDecryptError(null)
       setScanError(null)
       setDemoHint(demoKey)
+      trackEvent({ event: 'locqr_qr_scanned', source: 'demo', encrypted: true })
       setTimeout(() => keyInputRef.current?.focus(), 60)
     } catch {
       onToast('Could not load sample')
@@ -169,6 +176,7 @@ export function UnlockPanel({
       setShowCredPassword(false)
       setSecondsLeft(AUTO_CLEAR_SECONDS)
       setTimerPaused(false)
+      trackEvent({ event: 'locqr_qr_unlocked', content_type: secret.kind })
       onToast('Unlocked')
     } catch (err) {
       setDecryptError(
@@ -643,7 +651,7 @@ export function UnlockPanel({
       <div className="md-stack">
         {inputSource === 'camera' && (
           <CameraScanner
-            onDetect={handleDetectedRaw}
+            onDetect={(raw) => handleDetectedRaw(raw, 'camera')}
             autoStartTrigger={autoStartCameraTrigger}
             onActiveChange={onScannerActiveChange}
           />
@@ -708,7 +716,7 @@ export function UnlockPanel({
               type="button"
               className="md-filled-btn"
               disabled={!pasteDraft.trim()}
-              onClick={() => handleDetectedRaw(pasteDraft)}
+              onClick={() => handleDetectedRaw(pasteDraft, 'paste')}
             >
               Continue
             </button>

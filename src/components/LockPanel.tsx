@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import { type DragEvent, type FormEvent, useMemo, useRef, useState } from 'react'
+import { trackEvent } from '../lib/analytics'
 import {
   type EncryptResult,
   type LocQRSecret,
@@ -219,6 +220,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
           usedEcLevel,
         })
         setPreviewMode('qr')
+        trackEvent({ event: 'locqr_qr_created', content_type: kind, encrypted: true })
         onToast('Encrypted QR created')
       } else {
         const plainPayload = formatPlaintextPayload(secret)
@@ -236,6 +238,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
           usedEcLevel,
         })
         setPreviewMode('qr')
+        trackEvent({ event: 'locqr_qr_created', content_type: kind, encrypted: false })
         onToast('Standard QR created')
       }
     } catch (err) {
@@ -300,6 +303,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
       a.download = `${safeName || 'locqr'}.png`
       a.click()
       URL.revokeObjectURL(url)
+      trackEvent({ event: 'locqr_qr_exported', format: 'png', encrypted: output.isEncrypted })
       onToast('PNG saved')
     } catch {
       onToast('Could not save PNG')
@@ -319,6 +323,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     a.download = `${safeName || 'locqr'}.svg`
     a.click()
     URL.revokeObjectURL(url)
+    trackEvent({ event: 'locqr_qr_exported', format: 'svg', encrypted: output.isEncrypted })
     onToast('SVG saved')
   }
 
@@ -336,6 +341,11 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
         output.isEncrypted,
       )
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      trackEvent({
+        event: 'locqr_qr_exported',
+        format: 'copy_image',
+        encrypted: output.isEncrypted,
+      })
       onToast('QR image copied')
     } catch {
       onToast('Could not copy image')
@@ -346,6 +356,11 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     if (!output) return
     try {
       await navigator.clipboard.writeText(output.payload)
+      trackEvent({
+        event: 'locqr_qr_exported',
+        format: 'copy_raw',
+        encrypted: output.isEncrypted,
+      })
       onToast(output.isEncrypted ? 'Ciphertext copied' : 'QR text copied')
     } catch {
       onToast('Copy failed')
@@ -453,7 +468,14 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             id="btn-print-card"
             type="button"
             className="md-tonal-btn"
-            onClick={() => window.print()}
+            onClick={() => {
+              trackEvent({
+                event: 'locqr_qr_exported',
+                format: 'print',
+                encrypted: output.isEncrypted,
+              })
+              window.print()
+            }}
           >
             <Printer size={16} />
             <span>Print</span>
