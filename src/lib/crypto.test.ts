@@ -6,6 +6,7 @@ import {
   bytesToBase64,
   decryptPayload,
   encryptSecret,
+  extractLocQRLabel,
   extractLocQRPayload,
   formatLocQRUrl,
   getSafeHref,
@@ -30,13 +31,21 @@ describe('LocQR Crypto Engine (AES-256-GCM + PBKDF2-SHA256)', () => {
     const decrypted = await decryptPayload(encrypted.payload, key)
     expect(decrypted).toEqual({ kind: 'text', text: secretText })
 
-    // Also verifies native-camera-friendly HTTPS URL fragment format
+    // Also verifies native-camera-friendly HTTPS URL fragment format (with and without label)
     const urlWrapped = formatLocQRUrl(encrypted.payload)
     expect(urlWrapped.startsWith(`${LOCQR_APP_URL}#${LOCQR_PREFIX}`)).toBe(true)
     expect(isLocQRPayload(urlWrapped)).toBe(true)
     expect(extractLocQRPayload(urlWrapped)).toBe(encrypted.payload)
+    expect(extractLocQRLabel(urlWrapped)).toBeNull()
     const decryptedFromUrl = await decryptPayload(urlWrapped, key)
     expect(decryptedFromUrl).toEqual({ kind: 'text', text: secretText })
+
+    const urlWithLabel = formatLocQRUrl(encrypted.payload, 'Home Safe · Hint: Dog + Year')
+    expect(isLocQRPayload(urlWithLabel)).toBe(true)
+    expect(extractLocQRLabel(urlWithLabel)).toBe('Home Safe · Hint: Dog + Year')
+    expect(extractLocQRPayload(urlWithLabel)).toBe(encrypted.payload)
+    const decryptedFromLabeled = await decryptPayload(urlWithLabel, key)
+    expect(decryptedFromLabeled).toEqual({ kind: 'text', text: secretText })
   })
 
   it('produces distinct ciphertexts for the same plaintext and key (random salt + IV)', async () => {

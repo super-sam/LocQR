@@ -9,7 +9,7 @@ import {
 import { LockPanel } from './components/LockPanel'
 import { Toast } from './components/Toast'
 import { UnlockPanel } from './components/UnlockPanel'
-import { extractLocQRPayload, isWebCryptoAvailable } from './lib/crypto'
+import { extractLocQRToken, isWebCryptoAvailable } from './lib/crypto'
 import { trackEvent } from './lib/analytics'
 import { usePwaInstall } from './lib/pwa'
 
@@ -32,12 +32,12 @@ function getInitialTheme(): 'light' | 'dark' {
 function consumeInitialHashPayload(): string | null {
   if (typeof window === 'undefined') return null
   if (window.__LOCQR_INITIAL_HASH__) {
-    const found = extractLocQRPayload(window.__LOCQR_INITIAL_HASH__)
+    const found = extractLocQRToken(window.__LOCQR_INITIAL_HASH__)
     delete window.__LOCQR_INITIAL_HASH__
     if (found) return found
   }
   if (window.location.hash) {
-    const found = extractLocQRPayload(window.location.hash)
+    const found = extractLocQRToken(window.location.hash)
     if (found) {
       try {
         window.history.replaceState(null, '', window.location.pathname + window.location.search)
@@ -106,7 +106,7 @@ export function App() {
   // Handle opening another #LOCQR1:... link while app is already open
   useEffect(() => {
     const handleHashChange = () => {
-      const found = extractLocQRPayload(window.location.hash)
+      const found = extractLocQRToken(window.location.hash)
       if (!found) return
       try {
         window.history.replaceState(null, '', window.location.pathname + window.location.search)

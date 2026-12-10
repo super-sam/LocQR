@@ -216,22 +216,26 @@ async function deriveAesKey(
 }
 
 /**
- * Wraps a LOCQR1 ciphertext in an HTTPS URL fragment (#LOCQR1:...) so native
- * phone cameras open LocQR directly instead of throwing "App not found".
+ * Wraps a LOCQR1 ciphertext (plus optional non-secret label/hint) in an HTTPS
+ * URL fragment (#LOCQR1:<cipher>[.<base64urlLabel>]) so native phone cameras
+ * open LocQR directly instead of throwing "App not found".
  * URL fragments are never sent to any server by HTTP browsers.
  */
-export function formatLocQRUrl(rawLocqrPayload: string): string {
+export function formatLocQRUrl(rawLocqrPayload: string, publicLabel?: string): string {
   const canonical = extractLocQRPayload(rawLocqrPayload) ?? rawLocqrPayload.trim()
+  const trimmedLabel = publicLabel?.trim().slice(0, 64) ?? ''
+  if (trimmedLabel) {
+    const labelEncoded = toBase64Url(new TextEncoder().encode(trimmedLabel))
+    return `${LOCQR_APP_URL}#${canonical}.${labelEncoded}`
+  }
   return `${LOCQR_APP_URL}#${canonical}`
 }
 
 /**
- * Extracts a canonical "LOCQR1:<base64url>" string from either:
- * - a URL fragment: "https://super-sam.github.io/LocQR/#LOCQR1:..."
- * - a hash string: "#LOCQR1:..."
- * - a legacy raw payload: "LOCQR1:..."
+ * Extracts the full LocQR token ("LOCQR1:<cipher>" or "LOCQR1:<cipher>.<label>")
+ * from a URL fragment, hash string, or raw payload.
  */
-export function extractLocQRPayload(raw: string): string | null {
+export function extractLocQRToken(raw: string): string | null {
   const trimmed = raw.trim()
   let candidate = trimmed
 
@@ -244,11 +248,45 @@ export function extractLocQRPayload(raw: string): string | null {
     candidate = trimmed.slice(idx + 1)
   }
 
-  const body = candidate.slice(LOCQR_PREFIX.length)
-  if (body.length < 40 || !/^[A-Za-z0-9_-]+$/.test(body)) {
+  const rest = candidate.slice(LOCQR_PREFIX.length)
+  const parts = rest.split('.')
+  if (parts.length > 2) return null
+
+  const [cipherPart, labelPart] = parts
+  if (cipherPart.length < 40 || !/^[A-Za-z0-9_-]+$/.test(cipherPart)) {
+    return null
+  }
+  if (labelPart !== undefined && (labelPart.length === 0 || !/^[A-Za-z0-9_-]+$/.test(labelPart))) {
     return null
   }
   return candidate
+}
+
+/**
+ * Extracts the canonical "LOCQR1:<base64urlCipher>" string (without optional label suffix).
+ */
+export function extractLocQRPayload(raw: string): string | null {
+  const token = extractLocQRToken(raw)
+  if (!token) return null
+  const dotIdx = token.indexOf('.')
+  return dotIdx === -1 ? token : token.slice(0, dotIdx)
+}
+
+/**
+ * Extracts the optional public label / password hint encoded alongside an encrypted LocQR.
+ */
+export function extractLocQRLabel(raw: string): string | null {
+  const token = extractLocQRToken(raw)
+  if (!token) return null
+  const dotIdx = token.indexOf('.')
+  if (dotIdx === -1) return null
+  try {
+    const labelBytes = fromBase64Url(token.slice(dotIdx + 1))
+    const decoded = new TextDecoder().decode(labelBytes).trim()
+    return decoded || null
+  } catch {
+    return null
+  }
 }
 
 export function isLocQRPayload(raw: string): boolean {

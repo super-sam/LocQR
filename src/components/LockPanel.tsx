@@ -227,7 +227,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
       const secret = buildSecretObject(readyImage)
       if (willEncrypt) {
         const encResult = await encryptSecret(secret, passphrase)
-        const qrPayload = formatLocQRUrl(encResult.payload)
+        const qrPayload = formatLocQRUrl(encResult.payload, publicLabel)
         const { qrMeta, usedEcLevel } = await renderWithEcFallback(qrPayload, ecLevel)
         if (usedEcLevel !== ecLevel) setEcLevel(usedEcLevel)
         setOutput({
@@ -887,7 +887,26 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
           )}
         </div>
 
-        {/* Minimal Collapsible Card Options */}
+        {/* Optional Public Label / Password Hint */}
+        <div className="md-field">
+          <label htmlFor="input-public-label" className="md-label">
+            Label or hint <span className="md-optional">(optional)</span>
+          </label>
+          <input
+            id="input-public-label"
+            type="text"
+            className="md-input"
+            placeholder="e.g., Home Wi-Fi, Safe backup, or password hint"
+            value={publicLabel}
+            onChange={(e) => setPublicLabel(e.target.value)}
+            maxLength={64}
+          />
+          <span className="md-helper">
+            Shown on the QR card &amp; unlock prompt — don&apos;t put secrets here.
+          </span>
+        </div>
+
+        {/* Minimal Collapsible Error Correction */}
         <div>
           <button
             id="btn-toggle-qr-options"
@@ -897,28 +916,13 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
             aria-expanded={showOptions}
           >
             <SlidersHorizontal size={14} />
-            <span>{showOptions ? 'Hide card options' : 'Card label & error correction'}</span>
+            <span>{showOptions ? 'Hide error correction' : `Error correction (${ecLevel})`}</span>
           </button>
 
           {showOptions && (
             <div className="md-options-tray">
               <div className="md-field">
-                <label htmlFor="input-public-label" className="md-label">
-                  Printed label <span className="md-optional">(visible on card)</span>
-                </label>
-                <input
-                  id="input-public-label"
-                  type="text"
-                  className="md-input"
-                  placeholder="e.g., Guest Wi-Fi"
-                  value={publicLabel}
-                  onChange={(e) => setPublicLabel(e.target.value)}
-                  maxLength={48}
-                />
-              </div>
-
-              <div className="md-field">
-                <span className="md-label">Error correction</span>
+                <span className="md-label">Error correction level</span>
                 <div className="md-ec-row" role="radiogroup" aria-label="QR error correction">
                   {EC_LEVELS.map((lvl) => (
                     <button

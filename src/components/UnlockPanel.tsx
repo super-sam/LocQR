@@ -22,6 +22,7 @@ import {
   type LocQRSecret,
   decryptPayload,
   encryptSecret,
+  extractLocQRLabel,
   getSafeHref,
   isLocQRPayload,
   isSafeImageDataUrl,
@@ -257,6 +258,7 @@ export function UnlockPanel({
   }
 
   const isEncryptedLocQR = Boolean(scannedRaw && isLocQRPayload(scannedRaw))
+  const qrLabel = isEncryptedLocQR ? extractLocQRLabel(scannedRaw) : null
   const isPlainImageQr = Boolean(scannedRaw && !isEncryptedLocQR && isSafeImageDataUrl(scannedRaw))
   const plainImageMime = isPlainImageQr
     ? (scannedRaw.match(/^data:(image\/[a-z]+);base64,/)?.[1] ?? 'image/webp')
@@ -394,8 +396,12 @@ export function UnlockPanel({
                 <Lock size={22} />
               </div>
               <div>
-                <h2 className="md-card-heading">Encrypted QR Detected</h2>
-                <p className="md-body-muted">Enter the password to unlock locally.</p>
+                <h2 className="md-card-heading">{qrLabel || 'Encrypted QR Detected'}</h2>
+                <p className="md-body-muted">
+                  {qrLabel
+                    ? 'Encrypted QR · Enter password to unlock locally.'
+                    : 'Enter the password to unlock locally.'}
+                </p>
               </div>
             </div>
 
@@ -468,6 +474,7 @@ export function UnlockPanel({
         {/* Unlocked secret reveal */}
         {unlockedSecret && (
           <div className="md-stack">
+            {qrLabel && <h2 className="md-card-heading">{qrLabel}</h2>}
             <div className="md-verified-row">
               <ShieldCheck size={16} />
               <span>Verified · Decrypted locally</span>
