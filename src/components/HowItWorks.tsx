@@ -48,6 +48,10 @@ export function HowItWorks() {
           </p>
         </article>
       </div>
+
+      <p className="md-safety-note">
+        No servers, no cloud uploads, no accounts — safe to use even in Airplane Mode.
+      </p>
     </section>
   )
 }

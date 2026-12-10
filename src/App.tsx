@@ -1,4 +1,4 @@
-import { AlertTriangle, QrCode, ScanLine } from 'lucide-react'
+import { AlertTriangle, QrCode, ScanLine, ShieldCheck, WifiOff } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Header } from './components/Header'
 import { HowItWorks } from './components/HowItWorks'
@@ -148,8 +148,19 @@ export function App() {
             <header className="md-hero">
               <h1 className="md-hero-title">Hide sensitive data in plain sight.</h1>
               <p className="md-hero-sub">
-                Encrypted or standard QR codes — 100% offline in your browser.
+                Create and unlock QR codes locally — your data and passwords never leave your
+                device.
               </p>
+              <div className="md-trust-row" aria-label="Security and offline guarantees">
+                <span className="md-trust-pill">
+                  <WifiOff size={14} />
+                  <span>Works 100% Offline</span>
+                </span>
+                <span className="md-trust-pill">
+                  <ShieldCheck size={14} />
+                  <span>Safe · On-Device AES-256</span>
+                </span>
+              </div>
             </header>
 
             <div className="md-segmented" role="tablist" aria-label="Workspace mode">
@@ -208,7 +219,7 @@ export function App() {
 
       <footer className="md-footer">
         <div className="container md-footer-inner">
-          <span>LocQR · Zero-knowledge PWA</span>
+          <span>LocQR · Works Offline · 100% On-Device Encryption</span>
           <a
             href="https://github.com/super-sam/LocQR"
             target="_blank"
