@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  LOCQR_APP_URL,
   LOCQR_PREFIX,
   LocQRCryptoError,
   bytesToBase64,
   decryptPayload,
   encryptSecret,
+  extractLocQRPayload,
+  formatLocQRUrl,
   getSafeHref,
   inspectLocQRPayload,
   isLocQRPayload,
@@ -26,6 +29,14 @@ describe('LocQR Crypto Engine (AES-256-GCM + PBKDF2-SHA256)', () => {
 
     const decrypted = await decryptPayload(encrypted.payload, key)
     expect(decrypted).toEqual({ kind: 'text', text: secretText })
+
+    // Also verifies native-camera-friendly HTTPS URL fragment format
+    const urlWrapped = formatLocQRUrl(encrypted.payload)
+    expect(urlWrapped.startsWith(`${LOCQR_APP_URL}#${LOCQR_PREFIX}`)).toBe(true)
+    expect(isLocQRPayload(urlWrapped)).toBe(true)
+    expect(extractLocQRPayload(urlWrapped)).toBe(encrypted.payload)
+    const decryptedFromUrl = await decryptPayload(urlWrapped, key)
+    expect(decryptedFromUrl).toEqual({ kind: 'text', text: secretText })
   })
 
   it('produces distinct ciphertexts for the same plaintext and key (random salt + IV)', async () => {

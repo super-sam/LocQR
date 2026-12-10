@@ -9,11 +9,17 @@ import {
 import { LockPanel } from './components/LockPanel'
 import { Toast } from './components/Toast'
 import { UnlockPanel } from './components/UnlockPanel'
-import { isWebCryptoAvailable } from './lib/crypto'
+import { extractLocQRPayload, isWebCryptoAvailable } from './lib/crypto'
 import { trackEvent } from './lib/analytics'
 import { usePwaInstall } from './lib/pwa'
 
 type AppMode = 'lock' | 'unlock'
+
+declare global {
+  interface Window {
+    __LOCQR_INITIAL_HASH__?: string
+  }
+}
 
 function getInitialTheme(): 'light' | 'dark' {
   if (typeof document !== 'undefined') {
@@ -23,17 +29,42 @@ function getInitialTheme(): 'light' | 'dark' {
   return 'light'
 }
 
-function getInitialMode(): AppMode {
+function consumeInitialHashPayload(): string | null {
+  if (typeof window === 'undefined') return null
+  if (window.__LOCQR_INITIAL_HASH__) {
+    const found = extractLocQRPayload(window.__LOCQR_INITIAL_HASH__)
+    delete window.__LOCQR_INITIAL_HASH__
+    if (found) return found
+  }
+  if (window.location.hash) {
+    const found = extractLocQRPayload(window.location.hash)
+    if (found) {
+      try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      } catch {
+        // Ignore history restrictions
+      }
+      return found
+    }
+  }
+  return null
+}
+
+function getInitialMode(hasHashPayload: boolean): AppMode {
+  if (hasHashPayload) return 'unlock'
   if (typeof window === 'undefined') return 'lock'
   const params = new URLSearchParams(window.location.search)
   return params.get('mode') === 'unlock' ? 'unlock' : 'lock'
 }
 
 export function App() {
-  const [mode, setMode] = useState<AppMode>(getInitialMode)
+  const [initialHashPayload] = useState<string | null>(consumeInitialHashPayload)
+  const [mode, setMode] = useState<AppMode>(() => getInitialMode(Boolean(initialHashPayload)))
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
-  const [pendingUnlockPayload, setPendingUnlockPayload] = useState<string | null>(null)
+  const [pendingUnlockPayload, setPendingUnlockPayload] = useState<string | null>(
+    () => initialHashPayload,
+  )
   const [unlockSessionKey, setUnlockSessionKey] = useState(0)
   const [autoStartCameraTrigger, setAutoStartCameraTrigger] = useState(0)
   const [isScannerActive, setIsScannerActive] = useState(false)
@@ -70,6 +101,24 @@ export function App() {
         window.clearTimeout(toastTimerRef.current)
       }
     }
+  }, [])
+
+  // Handle opening another #LOCQR1:... link while app is already open
+  useEffect(() => {
+    const handleHashChange = () => {
+      const found = extractLocQRPayload(window.location.hash)
+      if (!found) return
+      try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      } catch {
+        // Ignore history restrictions
+      }
+      setPendingUnlockPayload(found)
+      setUnlockSessionKey((k) => k + 1)
+      setMode('unlock')
+    }
+    window.addEventListener('hashchange', handleHashChange)
+    return () => window.removeEventListener('hashchange', handleHashChange)
   }, [])
 
   useEffect(() => {

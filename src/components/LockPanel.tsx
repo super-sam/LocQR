@@ -27,6 +27,7 @@ import {
   type LocQRSecret,
   type SecretKind,
   encryptSecret,
+  formatLocQRUrl,
 } from '../lib/crypto'
 import {
   type CompressedImageResult,
@@ -210,10 +211,11 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
       const secret = buildSecretObject(readyImage)
       if (willEncrypt) {
         const encResult = await encryptSecret(secret, passphrase)
-        const { qrMeta, usedEcLevel } = await renderWithEcFallback(encResult.payload, ecLevel)
+        const qrPayload = formatLocQRUrl(encResult.payload)
+        const { qrMeta, usedEcLevel } = await renderWithEcFallback(qrPayload, ecLevel)
         if (usedEcLevel !== ecLevel) setEcLevel(usedEcLevel)
         setOutput({
-          payload: encResult.payload,
+          payload: qrPayload,
           isEncrypted: true,
           encResult,
           qrMeta,

@@ -16,6 +16,7 @@
  */
 
 export const LOCQR_PREFIX = 'LOCQR1:'
+export const LOCQR_APP_URL = 'https://super-sam.github.io/LocQR/'
 export const PBKDF2_ITERATIONS = 250_000
 const SALT_BYTES = 16
 const IV_BYTES = 12
@@ -214,32 +215,62 @@ async function deriveAesKey(
   )
 }
 
-export function isLocQRPayload(raw: string): boolean {
+/**
+ * Wraps a LOCQR1 ciphertext in an HTTPS URL fragment (#LOCQR1:...) so native
+ * phone cameras open LocQR directly instead of throwing "App not found".
+ * URL fragments are never sent to any server by HTTP browsers.
+ */
+export function formatLocQRUrl(rawLocqrPayload: string): string {
+  const canonical = extractLocQRPayload(rawLocqrPayload) ?? rawLocqrPayload.trim()
+  return `${LOCQR_APP_URL}#${canonical}`
+}
+
+/**
+ * Extracts a canonical "LOCQR1:<base64url>" string from either:
+ * - a URL fragment: "https://super-sam.github.io/LocQR/#LOCQR1:..."
+ * - a hash string: "#LOCQR1:..."
+ * - a legacy raw payload: "LOCQR1:..."
+ */
+export function extractLocQRPayload(raw: string): string | null {
   const trimmed = raw.trim()
-  if (!trimmed.startsWith(LOCQR_PREFIX)) return false
-  const body = trimmed.slice(LOCQR_PREFIX.length)
-  return body.length >= 40 && /^[A-Za-z0-9_-]+$/.test(body)
+  let candidate = trimmed
+
+  if (trimmed.startsWith(`#${LOCQR_PREFIX}`)) {
+    candidate = trimmed.slice(1)
+  } else if (!trimmed.startsWith(LOCQR_PREFIX)) {
+    const hashMarker = `#${LOCQR_PREFIX}`
+    const idx = trimmed.indexOf(hashMarker)
+    if (idx === -1) return null
+    candidate = trimmed.slice(idx + 1)
+  }
+
+  const body = candidate.slice(LOCQR_PREFIX.length)
+  if (body.length < 40 || !/^[A-Za-z0-9_-]+$/.test(body)) {
+    return null
+  }
+  return candidate
+}
+
+export function isLocQRPayload(raw: string): boolean {
+  return extractLocQRPayload(raw) !== null
 }
 
 export function inspectLocQRPayload(raw: string): PayloadInspection {
-  const trimmed = raw.trim()
-  if (!trimmed.startsWith(LOCQR_PREFIX)) {
-    return { valid: false, version: null, totalChars: trimmed.length, binaryBytes: 0 }
+  const canonical = extractLocQRPayload(raw)
+  if (!canonical) {
+    return { valid: false, version: null, totalChars: raw.trim().length, binaryBytes: 0 }
   }
-  const body = trimmed.slice(LOCQR_PREFIX.length)
-  if (!/^[A-Za-z0-9_-]+$/.test(body)) {
-    return { valid: false, version: 1, totalChars: trimmed.length, binaryBytes: 0 }
-  }
+  const body = canonical.slice(LOCQR_PREFIX.length)
   try {
     const bytes = fromBase64Url(body)
     return {
       valid: bytes.length >= MIN_BINARY_LENGTH,
       version: 1,
-      totalChars: trimmed.length,
+      totalChars: raw.trim().length,
       binaryBytes: bytes.length,
     }
   } catch {
-    return { valid: false, version: 1, totalChars: trimmed.length, binaryBytes: 0 }
+    return { valid: false, version: 1, totalChars: raw.trim().length, binaryBytes: 0 }
   }
 }
 
@@ -356,15 +387,15 @@ export async function decryptPayload(
     throw new LocQRCryptoError('EMPTY_KEY', 'Enter the decryption key to unlock this QR.')
   }
 
-  const trimmed = rawPayload.trim()
-  if (!trimmed.startsWith(LOCQR_PREFIX)) {
+  const canonical = extractLocQRPayload(rawPayload)
+  if (!canonical) {
     throw new LocQRCryptoError(
       'INVALID_FORMAT',
       'This payload does not have a valid LocQR (LOCQR1:) header.',
     )
   }
 
-  const wire = fromBase64Url(trimmed.slice(LOCQR_PREFIX.length))
+  const wire = fromBase64Url(canonical.slice(LOCQR_PREFIX.length))
   if (wire.length < MIN_BINARY_LENGTH) {
     throw new LocQRCryptoError(
       'INVALID_FORMAT',
