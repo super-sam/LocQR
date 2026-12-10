@@ -11,18 +11,19 @@ export interface CompressedImageResult {
   originalBytes: number
   compressedBytes: number
   preset: ImageFitPreset
+  grayscale: boolean
 }
 
 /**
  * Target raw image byte budgets so the final QR stays within safe limits:
- * - Scannable: keeps encrypted QR compact (~v20–24, easy for phone cameras)
- * - Detail: maximizes image clarity inside a single Version 40 EC-L QR
+ * - Compact (scannable): keeps QR matrix comfortable for quick phone camera focus
+ * - Detail (max): pushes right up to ISO QR Version 40 (EC-L, 2,953B) capacity
  */
 export function getImageByteBudget(preset: ImageFitPreset, encrypted: boolean): number {
   if (preset === 'detail') {
-    return encrypted ? 1750 : 1450
+    return encrypted ? 2050 : 2100
   }
-  return encrypted ? 880 : 680
+  return encrypted ? 960 : 960
 }
 
 function canvasToBlob(
@@ -46,14 +47,27 @@ async function detectPreferredMime(): Promise<ImageMimeType> {
   return 'image/jpeg'
 }
 
+function applyGrayscaleToCanvas(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const imageData = ctx.getImageData(0, 0, w, h)
+  const d = imageData.data
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2])
+    d[i] = lum
+    d[i + 1] = lum
+    d[i + 2] = lum
+  }
+  ctx.putImageData(imageData, 0, 0)
+}
+
 /**
  * Automatically resizes and compresses an uploaded image locally in the browser
- * so its Base64 / encrypted payload fits inside a single scannable QR code.
+ * so its Base64 / encrypted payload fits inside a single QR code.
  */
 export async function compressImageForQr(
   file: File,
   preset: ImageFitPreset,
   encrypted: boolean,
+  grayscale = false,
 ): Promise<CompressedImageResult> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Please choose a valid image file (PNG, JPG, WebP, GIF).')
@@ -78,12 +92,12 @@ export async function compressImageForQr(
 
     const mimeType = await detectPreferredMime()
 
-    // Try progressively smaller dimensions & qualities to find the sharpest fit <= maxBytes
+    // Progressive dimension & quality search to maximize visual clarity within maxBytes
     const maxDims =
       preset === 'detail'
-        ? [168, 144, 124, 108, 92, 78, 64, 52, 40]
-        : [112, 96, 82, 70, 58, 48, 38, 30]
-    const qualities = [0.76, 0.62, 0.5, 0.38, 0.28, 0.2, 0.14]
+        ? [280, 256, 232, 208, 184, 160, 140, 120, 100, 84, 68, 52]
+        : [144, 124, 108, 92, 78, 64, 52, 40]
+    const qualities = [0.8, 0.68, 0.56, 0.44, 0.34, 0.25, 0.18, 0.12]
 
     let bestBlob: Blob | null = null
     let bestW = 0
@@ -100,10 +114,9 @@ export async function compressImageForQr(
       const canvas = document.createElement('canvas')
       canvas.width = w
       canvas.height = h
-      const ctx = canvas.getContext('2d')
+      const ctx = canvas.getContext('2d', { willReadFrequently: grayscale })
       if (!ctx) continue
 
-      // Clean white backdrop for JPEG or transparent images
       if (mimeType === 'image/jpeg') {
         ctx.fillStyle = '#FFFFFF'
         ctx.fillRect(0, 0, w, h)
@@ -111,6 +124,10 @@ export async function compressImageForQr(
       ctx.imageSmoothingEnabled = true
       ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(img, 0, 0, w, h)
+
+      if (grayscale) {
+        applyGrayscaleToCanvas(ctx, w, h)
+      }
 
       for (const q of qualities) {
         const blob = await canvasToBlob(canvas, mimeType, q)
@@ -162,6 +179,7 @@ export async function compressImageForQr(
       originalBytes: file.size,
       compressedBytes: bytes.length,
       preset,
+      grayscale,
     }
   } finally {
     URL.revokeObjectURL(objectUrl)

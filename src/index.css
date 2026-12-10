@@ -825,8 +825,8 @@ button {
 }
 
 .md-img-thumb {
-  width: 68px;
-  height: 68px;
+  width: 84px;
+  height: 84px;
   border-radius: 12px;
   object-fit: contain;
   background: #ffffff;
@@ -1081,10 +1081,11 @@ button {
 }
 
 .md-unlocked-img {
+  width: 100%;
   max-width: 100%;
-  max-height: 260px;
-  min-width: 112px;
-  border-radius: 12px;
+  max-height: 420px;
+  min-width: 160px;
+  border-radius: 14px;
   background: #ffffff;
   object-fit: contain;
   -webkit-touch-callout: default;

@@ -72,9 +72,10 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   const [credPassword, setCredPassword] = useState('')
   const [showCredPassword, setShowCredPassword] = useState(false)
 
-  // Image state
+  // Image state (defaults to 'detail' for maximum clarity in a single QR)
   const [sourceImageFile, setSourceImageFile] = useState<File | null>(null)
-  const [imagePreset, setImagePreset] = useState<ImageFitPreset>('scannable')
+  const [imagePreset, setImagePreset] = useState<ImageFitPreset>('detail')
+  const [imageGrayscale, setImageGrayscale] = useState(false)
   const [compressedImage, setCompressedImage] = useState<CompressedImageResult | null>(null)
   const [imageCaption, setImageCaption] = useState('')
   const [isCompressingImage, setIsCompressingImage] = useState(false)
@@ -101,11 +102,12 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     file: File,
     preset: ImageFitPreset,
     encrypted: boolean,
+    grayscale: boolean,
   ) => {
     setError(null)
     setIsCompressingImage(true)
     try {
-      const result = await compressImageForQr(file, preset, encrypted)
+      const result = await compressImageForQr(file, preset, encrypted, grayscale)
       setSourceImageFile(file)
       setCompressedImage(result)
     } catch (err) {
@@ -116,7 +118,7 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   }
 
   const handleSelectImageFile = (file: File) => {
-    void runImageCompression(file, imagePreset, willEncrypt)
+    void runImageCompression(file, imagePreset, willEncrypt, imageGrayscale)
   }
 
   const handleImageDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -129,7 +131,15 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
   const handleChangeImagePreset = (nextPreset: ImageFitPreset) => {
     setImagePreset(nextPreset)
     if (sourceImageFile) {
-      void runImageCompression(sourceImageFile, nextPreset, willEncrypt)
+      void runImageCompression(sourceImageFile, nextPreset, willEncrypt, imageGrayscale)
+    }
+  }
+
+  const handleToggleGrayscale = () => {
+    const nextGray = !imageGrayscale
+    setImageGrayscale(nextGray)
+    if (sourceImageFile) {
+      void runImageCompression(sourceImageFile, imagePreset, willEncrypt, nextGray)
     }
   }
 
@@ -203,8 +213,13 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
     try {
       let readyImage = compressedImage
       if (kind === 'image' && sourceImageFile && compressedImage) {
-        if (!willEncrypt && compressedImage.dataUrl.length > 2300) {
-          readyImage = await compressImageForQr(sourceImageFile, imagePreset, false)
+        if (!willEncrypt && compressedImage.dataUrl.length > 2900) {
+          readyImage = await compressImageForQr(
+            sourceImageFile,
+            imagePreset,
+            false,
+            imageGrayscale,
+          )
           setCompressedImage(readyImage)
         }
       }
@@ -732,6 +747,15 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
                   </div>
                   <div className="md-img-actions">
                     <button
+                      id="btn-preset-detail"
+                      type="button"
+                      className={`md-mini-chip${imagePreset === 'detail' ? ' is-selected' : ''}`}
+                      onClick={() => handleChangeImagePreset('detail')}
+                      disabled={isCompressingImage}
+                    >
+                      Max
+                    </button>
+                    <button
                       id="btn-preset-scannable"
                       type="button"
                       className={`md-mini-chip${imagePreset === 'scannable' ? ' is-selected' : ''}`}
@@ -741,13 +765,15 @@ export function LockPanel({ onToast, onTestUnlock }: LockPanelProps) {
                       Compact
                     </button>
                     <button
-                      id="btn-preset-detail"
+                      id="btn-toggle-grayscale"
                       type="button"
-                      className={`md-mini-chip${imagePreset === 'detail' ? ' is-selected' : ''}`}
-                      onClick={() => handleChangeImagePreset('detail')}
+                      aria-pressed={imageGrayscale}
+                      className={`md-mini-chip${imageGrayscale ? ' is-selected' : ''}`}
+                      onClick={handleToggleGrayscale}
                       disabled={isCompressingImage}
+                      title="Grayscale increases image resolution for documents & sketches"
                     >
-                      Detail
+                      Grayscale
                     </button>
                     <button
                       id="btn-replace-image"
